@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.8.0 构建 14 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V0.9.0 构建 15 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.8.0-14\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.9.0-15\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -38,6 +38,14 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.8.0-14\NovaPlayer-unsigned.ip
 ## 五、用一分钟验收
 
 使用与原版相同的账户和应用标识覆盖安装，无需卸载。先调低音量。测试片约 12 秒，播完后可重播。
+
+1. 选「播放测试片 → MKV」，播放后点暂停。拖动进度条，手指稍停片刻，查看目标时间附近的预览图。
+2. 点进度条左边的时间，或点「… → 时间定位」。清空时间，输入 `5.5`，点「+0.1」再点「跳转」，检查画面是否来到 5.6 秒附近。
+3. 再次打开「时间定位」，选「循环片段」。点「A 起点」填 `2.5`，点「B 终点」填 `7.5`，名称填「练习」，点「保存片段书签」。
+4. 关闭视频，在首页「书签」搜索「练习」并打开。确认画面在约 2.5 到 7.5 秒之间重复。点「A–B 循环中」退出循环。
+5. 打开右上角控制窗口 →「播放 → 快进与后退」，选 5 秒。返回播放画面，检查前后跳转按钮。
+
+### 测试播放列表与普通书签
 
 1. 在首页点「播放列表」。原列表应显示为「默认列表」。点「新建」，命名为「课程」，再点「加入两部测试片」。
 2. 播放 Tracks.mkv，约在第 4 秒点底部的书签图标，选择「添加书签」。点书签右侧的「… → 修改名称」，输入「重点」。
@@ -118,4 +126,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.8.0-14/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.9.0-15/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
