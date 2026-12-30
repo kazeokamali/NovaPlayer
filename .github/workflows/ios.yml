@@ -1,0 +1,23 @@
+name: iOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install MobileVLCKit
+        run: |
+          xcodebuild -version
+          pod install
+      - name: Build and test on iPhone Simulator
+        run: bash Scripts/test.sh

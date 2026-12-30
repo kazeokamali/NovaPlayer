@@ -1,0 +1,29 @@
+# Xcode
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.xcarchive
+*.xcresult
+*.ipa
+*.dSYM*
+.swiftpm/
+.build/
+Pods/
+*.xcworkspace/
+.bundle/
+vendor/bundle/
+# Local signing and secrets
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.p12
+*.p8
+*.pem
+*.key
+.env*
+Secrets.xcconfig
+# Local test data
+Media/
+__pycache__/

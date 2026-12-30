@@ -1,0 +1,353 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "NovaPlayerApp.swift";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAA1;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "PlayerView.swift";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAA3;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "Playback/PlaybackEngine.swift";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAA5;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "Playback/VLCEngine.swift";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAA7;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "Playback/PlayerModel.swift";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAA9;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAAB /* Pattern.mp4 */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "Pattern.mp4";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAAC /* Build Pattern.mp4 */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAAB;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAAD /* Tracks.mkv */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "Tracks.mkv";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAAAE /* Build Tracks.mkv */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAAD;
+		};
+		AAAAAAAAAAAAAAAAAAAAAAAF /* External.srt */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "External.srt";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA10 /* Build External.srt */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAAAF;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA11 /* External.ass */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "External.ass";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA12 /* Build External.ass */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAA11;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA13 /* PlaybackTests.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "PlaybackTests.swift";
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA14 /* Build PlaybackTests.swift */ = {
+			isa = PBXBuildFile;
+			fileRef = AAAAAAAAAAAAAAAAAAAAAA13;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA15 /* NovaPlayer Group */ = {
+			isa = PBXGroup;
+			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, );
+			path = NovaPlayer;
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA16 /* Samples Group */ = {
+			isa = PBXGroup;
+			children = (AAAAAAAAAAAAAAAAAAAAAAAB /* Pattern.mp4 */, AAAAAAAAAAAAAAAAAAAAAAAD /* Tracks.mkv */, AAAAAAAAAAAAAAAAAAAAAAAF /* External.srt */, AAAAAAAAAAAAAAAAAAAAAA11 /* External.ass */, );
+			path = Samples;
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA17 /* NovaPlayerTests Group */ = {
+			isa = PBXGroup;
+			children = (AAAAAAAAAAAAAAAAAAAAAA13 /* PlaybackTests.swift */, );
+			path = NovaPlayerTests;
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA1A /* Products Group */ = {
+			isa = PBXGroup;
+			children = (AAAAAAAAAAAAAAAAAAAAAA18 /* NovaPlayer.app */, AAAAAAAAAAAAAAAAAAAAAA19 /* NovaPlayerTests.xctest */, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA1B /* Root Group */ = {
+			isa = PBXGroup;
+			children = (AAAAAAAAAAAAAAAAAAAAAA15 /* NovaPlayer Group */, AAAAAAAAAAAAAAAAAAAAAA16 /* Samples Group */, AAAAAAAAAAAAAAAAAAAAAA17 /* NovaPlayerTests Group */, AAAAAAAAAAAAAAAAAAAAAA1A /* Products Group */, );
+			sourceTree = "<group>";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA1C /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_TESTABILITY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				ONLY_ACTIVE_ARCH = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+			};
+			name = Debug;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA1D /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA1E /* Project Config */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA1C /* Project Debug */, AAAAAAAAAAAAAAAAAAAAAA1D /* Project Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA18 /* NovaPlayer.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = NovaPlayer.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA1F /* NovaPlayer Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayer;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGN_STYLE = Automatic;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+			};
+			name = Debug;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA20 /* NovaPlayer Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayer;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGN_STYLE = Automatic;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+			};
+			name = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA21 /* NovaPlayer Config */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA1F /* NovaPlayer Debug */, AAAAAAAAAAAAAAAAAAAAAA20 /* NovaPlayer Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA22 /* NovaPlayer Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA23 /* NovaPlayer Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA24 /* NovaPlayer Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AAAAAAAAAAAAAAAAAAAAAAAC /* Build Pattern.mp4 */, AAAAAAAAAAAAAAAAAAAAAAAE /* Build Tracks.mkv */, AAAAAAAAAAAAAAAAAAAAAA10 /* Build External.srt */, AAAAAAAAAAAAAAAAAAAAAA12 /* Build External.ass */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA25 /* NovaPlayer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA21;
+			buildPhases = (AAAAAAAAAAAAAAAAAAAAAA22 /* NovaPlayer Sources */, AAAAAAAAAAAAAAAAAAAAAA23 /* NovaPlayer Frameworks */, AAAAAAAAAAAAAAAAAAAAAA24 /* NovaPlayer Resources */, );
+			buildRules = ();
+			dependencies = ();
+			name = NovaPlayer;
+			productName = NovaPlayer;
+			productReference = AAAAAAAAAAAAAAAAAAAAAA18;
+			productType = "com.apple.product-type.application";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA19 /* NovaPlayerTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = NovaPlayerTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA26 /* NovaPlayerTests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGN_STYLE = Automatic;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NovaPlayer.app/NovaPlayer";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Debug;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA27 /* NovaPlayerTests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGN_STYLE = Automatic;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NovaPlayer.app/NovaPlayer";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA28 /* NovaPlayerTests Config */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA26 /* NovaPlayerTests Debug */, AAAAAAAAAAAAAAAAAAAAAA27 /* NovaPlayerTests Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA29 /* NovaPlayerTests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (AAAAAAAAAAAAAAAAAAAAAA14 /* Build PlaybackTests.swift */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA2A /* NovaPlayerTests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA2B /* NovaPlayerTests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA2D /* NovaPlayerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA28;
+			buildPhases = (AAAAAAAAAAAAAAAAAAAAAA29 /* NovaPlayerTests Sources */, AAAAAAAAAAAAAAAAAAAAAA2A /* NovaPlayerTests Frameworks */, AAAAAAAAAAAAAAAAAAAAAA2B /* NovaPlayerTests Resources */, );
+			buildRules = ();
+			dependencies = (AAAAAAAAAAAAAAAAAAAAAA2C /* Test Host */, );
+			name = NovaPlayerTests;
+			productName = NovaPlayerTests;
+			productReference = AAAAAAAAAAAAAAAAAAAAAA19;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		AAAAAAAAAAAAAAAAAAAAAA2F /* Proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AAAAAAAAAAAAAAAAAAAAAA2E;
+			proxyType = 1;
+			remoteGlobalIDString = AAAAAAAAAAAAAAAAAAAAAA25;
+			remoteInfo = NovaPlayer;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA2C /* Test Host */ = {
+			isa = PBXTargetDependency;
+			target = AAAAAAAAAAAAAAAAAAAAAA25;
+			targetProxy = AAAAAAAAAAAAAAAAAAAAAA2F;
+		};
+		AAAAAAAAAAAAAAAAAAAAAA2E /* Project */ = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 1600; TargetAttributes = { AAAAAAAAAAAAAAAAAAAAAA2D = { TestTargetID = AAAAAAAAAAAAAAAAAAAAAA25; }; }; };
+			buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA1E;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = ("zh-Hans", en, Base,);
+			mainGroup = AAAAAAAAAAAAAAAAAAAAAA1B;
+			productRefGroup = AAAAAAAAAAAAAAAAAAAAAA1A;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (AAAAAAAAAAAAAAAAAAAAAA25 /* NovaPlayer */, AAAAAAAAAAAAAAAAAAAAAA2D /* NovaPlayerTests */, );
+		};
+	};
+	rootObject = AAAAAAAAAAAAAAAAAAAAAA2E;
+}
