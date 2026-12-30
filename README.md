@@ -2,7 +2,7 @@
 
 面向 iPhone 和 iPad 的本地视频播放器，最低支持 iOS 17。V0.1 用于验证多格式播放、音轨与字幕切换，界面使用 SwiftUI，播放内核为 MobileVLCKit 3.7.5。
 
-## 在 Windows 和 iPhone 上试用
+## 在 Windows 上通过 iLoader 安装到 iPhone
 
 打开 [iOS 构建记录](https://github.com/kazeokamali/NovaPlayer/actions/workflows/ios.yml)，选择成功的构建，在 Artifacts 下载 `NovaPlayer-iPhone-unsigned-…`。解开外层 ZIP 后保留完整的 `.ipa` 文件。它是未签名的 iPhone 真机版本，需先用自己的 Apple 账户在本地签名才能安装。详见 [Windows 安装指南](Docs/WindowsInstall.md)。
 

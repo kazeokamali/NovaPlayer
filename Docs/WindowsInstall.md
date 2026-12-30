@@ -1,34 +1,31 @@
-# 用 Windows 把 NovaPlayer 安装到自己的 iPhone
+# 用 iLoader 在 Windows 上安装 NovaPlayer
 
-第一次试播建议用 USB 直装。电脑运行 AltServer，手机直接安装 NovaPlayer，无需先装手机端 AltStore，也无需把 IPA 传到手机。免费签名通常 7 天有效。若希望在手机上续签，可改用文末的 AltStore Classic 方案。
+当前流程使用 [iLoader 官方项目](https://github.com/nab138/iloader) 通过 USB 给自己的 iPhone 签名安装。iLoader 是第三方应用。[2.4.8 发布说明](https://github.com/nab138/iloader/releases/tag/v2.4.8) 列出了针对 Apple 登录错误 `-20970` 的修复。签名要使用你自己的 Apple 账户，登录过程由本人完成。项目和 GitHub Actions 均无需接收你的凭据。
 
-## 一、准备电脑和手机
+## 一、首次准备
 
-1. **iPhone** 打开「设置 → 通用 → 关于本机」，确认 iOS 版本至少为 17。准备能传输数据的 USB 线，以及可以接收双重认证验证码的 Apple 账户。
-2. **Windows** 打开 [Microsoft Store 的 iTunes 页面](https://apps.microsoft.com/detail/9pb2mz1zmb1s)，点「获取」或「安装」。也可以直接打开 Microsoft Store，搜索 iTunes，核对发布者为 Apple Inc.。安装后打开 iTunes，在「账户 → 登录」完成登录。
-3. 到 [AltStore 官方 Windows 安装页](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)，点击 **AltServer for Windows** 下载。当前 Windows 指南使用商店版 iTunes，无需另外安装 iCloud。
-4. 打开「下载」，右键 `AltInstaller.zip` →「全部解压」→「提取」。打开解压后的文件夹，运行 `Setup.exe`，按照向导安装。
-5. 在开始菜单搜索 `AltServer`，右键选择「以管理员身份运行」。AltServer 通常没有主窗口。看右下角时钟旁的 **∧**，鼠标悬停在菱形图标上，应显示 **AltServer**。如需联网发现设备，仅在自己信任的专用网络上允许访问。
-
-## 二、确认 iTunes 识别手机
-
-1. 解锁 iPhone，用数据线连接自己的电脑。若 iTunes 询问是否允许访问，点击「继续」。手机弹出「要信任此电脑吗？」时点「信任」，按提示输入手机锁屏密码。
-2. 在 iTunes 窗口左上方找小手机图标，点击后应看到自己的设备名称、容量和系统版本。**看不到手机时先排查连接，不要继续签名。**
-3. 首次直装全程保持 USB 连接。以后如需通过 Wi-Fi 连接，在 iTunes 点手机图标 →「摘要」→「选项」→ 勾选「通过 Wi-Fi 与此 iPhone 同步」→「应用」。详细位置见 [Apple 中文说明](https://support.apple.com/zh-cn/108347)。安装应用无需同步音乐、照片或影片。如果提示要「抹掉并同步」，请取消。
-
-## 三、在电脑上选 IPA 并签名
-
-1. 确认 iPhone 保持解锁、电脑和手机都能联网。展开 Windows 任务栏右下角的 **∧**。
-2. **先按住键盘 Shift 键，再点击 AltServer 菱形图标**。等菜单展开再松开 Shift。若普通点击无反应，可按住 Shift 右键点击。选 **Sideload .ipa… → 你的 iPhone 名称**。直接点击通常显示的是 Install AltStore。参见 [AltServer 官方说明中的 Direct .ipa Sideloading](https://faq.altstore.io/release-notes/altserver)。
-3. 在文件选择窗口底部的「文件名」框粘贴 IPA 的完整路径，再点「打开」。本机首次构建的文件位置如下。
+1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
+2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
+3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
+4. 准备 `NovaPlayer-unsigned.ipa`。首次构建在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
 C:\Users\Es\ios_projects\NovaPlayer\build\iphone\NovaPlayer-unsigned.ipa
 ```
 
-4. 只选扩展名为 `.ipa` 的文件。不要打开 `artifact.zip` 或 `.sha256`，不要解压 IPA。
-5. AltServer 是第三方签名工具。确认使用的是从官方网站获取的程序，再在其本机弹窗中输入自己的 Apple 账户和密码。如出现双重认证，核对登录请求后按提示输入验证码。不要把凭据发给他人或写进项目。若提示撤销现有开发证书，先取消并确认是否会影响其他已安装的开发应用。
-6. 等待电脑提示安装成功。回到 iPhone 主屏幕向下滑，搜索 **NovaPlayer**。若图标已出现但点不开，继续下一节。
+## 二、连接 iPhone 并登录
+
+1. 用数据线连接电脑，保持 iPhone 解锁。如电脑弹窗询问是否允许访问，点「继续」。手机弹出「信任此电脑」时确认是自己的电脑，点「信任」并按提示输入锁屏密码。
+2. Windows 开始菜单搜索并打开 `iloader`。在设备栏选择自己的 iPhone。如已显示「当前设备」并且名称正确，可以直接继续。列表为空时按 Ctrl+R 刷新。
+3. 在「账户 → Apple ID」点「登录」或「添加账户」。使用 Apple 账户中已验证的邮箱地址及账户密码。建议不勾选「保存凭据」。出现双重认证时，核对登录请求后在 iLoader 弹窗中输入 6 位验证码，点「提交」。不要把密码、验证码或配对文件发给任何人。
+4. 确认界面显示已登录的账户和正确的 iPhone。若出现证书、信任或登录错误，先看下方的常见问题。
+
+## 三、导入本地 IPA
+
+1. 在「快捷安装」中点 **导入 IPA（Import IPA）**。无需安装 SideStore 或 LiveContainer，也无需导出配对文件。
+2. 在弹出的文件选择窗口底部「文件名」栏中粘贴第一节中的完整路径，点「打开」。请选择 `.ipa` 文件，保留原始压缩结构。
+3. 文件选中后 iLoader 会开始「签名并安装应用」。保持网络、数据线连接和手机解锁。若提示已达到证书数量上限，先取消并检查影响，不要直接撤销现有证书。
+4. 等待「操作完成」，在手机主屏幕向下滑动，搜索 **NovaPlayer**。第一次打开时如收到授权提示，按第四节处理。
 
 ## 四、在手机上完成首次授权
 
@@ -49,21 +46,19 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\NovaPlayer-unsigned.ipa
 
 **USB 直装**　免费账户的描述文件通常 7 天后失效。建议第 6 天用同一 Apple 账户重复第二、三节，选择原 IPA 即可重新签名。升级则选新版 IPA，不必先删除旧版。无需每周重新编译。[Apple 免费账户限制](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 
-**可选的 AltStore Classic 方式**　希望在手机上管理续签时再选这条路线。普通点击电脑端 AltServer 图标 → Install AltStore → 设备名称，完成认证及第四节授权。把 IPA 通过自己的 iCloud 云盘等私有渠道存入 iPhone「文件」。打开 AltStore Classic → My Apps → 左上角「+」→ 选择 IPA。以后保持 AltServer 运行，通过 USB 或同一局域网连接，在到期前点 [Refresh All](https://faq.altstore.io/altstore-classic/your-altstore)。电脑直装的应用不会自动由手机端管理。
-
 ## 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
-| 右下角没有菱形图标 | 在开始菜单重新启动 AltServer，查看时钟旁的隐藏图标。 |
-| iPhone 只充电，iTunes 看不到 | 解锁手机，换一根支持数据传输的线，直接连接电脑 USB 口，重新确认信任提示。 |
-| 菜单里只有 Install AltStore | 先关菜单，按住 Shift 后再点图标。确认使用最新版 Windows AltServer。 |
-| AltServer 没列出 iPhone | 保持 iTunes 能识别手机，拔插后重新启动 AltServer，优先使用 USB。 |
+| iLoader 未找到设备 | 解锁手机、重新插线，在 iTunes 确认能看到设备，再回 iLoader 按 Ctrl+R。首次安装驱动后若 Windows 提示需要重启，保存工作并重启。 |
+| 无法导入 IPA | 确认 iLoader 已登录且已选择正确设备。点击「导入 IPA」，只选后缀为 `.ipa` 的文件。 |
+| 登录仍提示 `-20970` | 确认当前程序为 iLoader 2.4.8 或更新版本，核对已验证邮箱。暂停重复登录并记录错误码。 |
+| 安全证书不受信任、TLS 失败 | 停止输入账户信息。核对系统时间与网络后再试，不要跳过安全验证或安装陌生根证书。 |
+| 提示证书数量上限 | 不要直接点「继续」。撤销证书可能使同一证书签过的其他应用无法启动，先确认每张证书的用途。 |
 | 提示应用数量达到上限 | 免费账户每台设备最多同时安装 3 个此类应用。先核对已装应用与数据备份，再决定是否释放名额。 |
-| 签名认证失败或反复要求验证码 | 先确认 iTunes 能用该账户登录，检查 AltServer 更新，记录错误码。不要反复提交验证码。 |
-| 几天后提示应用不可用 | 先确认免费签名是否到期，按原安装方式续签。 |
+| 过几天应用无法启动 | 先检查免费签名是否已到期，使用相同账户重新导入 IPA。 |
 
-仍有问题时，请记录 iOS 版本、卡在哪一步、报错原文或错误码。发截图前遮住邮箱、设备序列号和验证码。
+如需协助，只提供 iOS 版本、出错步骤和错误码。截图请遮住邮箱、设备标识与验证码。
 
 ## 附录：从 GitHub 获取新版本
 
