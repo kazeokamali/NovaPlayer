@@ -1,6 +1,6 @@
 # NovaPlayer
 
-面向 iPhone 和 iPad 的本地视频播放器，最低支持 iOS 17。V0.4 支持播放列表、自动连播、视频章节、个人书签和播放控件锁定。界面使用 SwiftUI，播放内核为 MobileVLCKit 3.7.5。
+面向 iPhone 和 iPad 的本地与网络视频播放器，最低支持 iOS 17。V0.5 支持视频直链、WebDAV 目录浏览和 AirPlay 系统播放。界面使用 SwiftUI，播放内核为 MobileVLCKit 3.7.5。
 
 ## 在 Windows 上通过 iLoader 安装到 iPhone
 
@@ -19,7 +19,18 @@ open NovaPlayer.xcworkspace
 
 选择 NovaPlayer 方案和 iPhone 或 iPad 模拟器，按 ⌘R。使用真机时，在 Signing & Capabilities 中选择个人或开发团队，必要时修改 Bundle Identifier。不要提交签名文件。首次安装依赖需要网络。
 
-## V0.4 一分钟试用
+## V0.5 网络播放与投屏
+
+- **视频直链**　首页点「网络播放」，或在播放时点「… → 网络播放」。输入 HTTP、HTTPS 媒体直链、HLS 播放地址或 RTSP 地址。普通视频网站的页面链接无法直接播放。直播源可能没有时长，也不能拖动。
+- **WebDAV**　「网络播放 → WebDAV」可手动输入完整的只读目录地址，或点「查找附近的 WebDAV 服务」。仅发现通过 Bonjour 发布的 WebDAV 服务。点搜索结果会填入建议地址，请核对主机和路径，再点「浏览目录」。未广播的服务器可手动输入。只支持无需账户登录、直接响应 PROPFIND 的目录。
+- **电脑共享**　需要账户登录的 SMB 共享可先在 iPhone 的「文件 → 浏览 → … → 连接服务器」里连接，再回到 NovaPlayer 选「打开视频」或「添加文件夹」。能否直接选择和保存授权由文件提供方决定。
+- **收藏与隐私**　网络视频不自动记录到本地历史或列表。进度和书签只在本次播放有效。主动点「收藏这个地址」会将完整地址写入本机资料库。含查询参数的链接不能收藏，请勿把凭据写在地址里。局域网搜索只在手动开启后运行。建议优先使用 HTTPS 和可信网络。
+- **AirPlay**　播放内置 MP4，点「… → 投屏」。系统播放器准备好后，点右下方的 AirPlay 按钮选择电视。点「返回播放器」可把可定位的视频进度交回 NovaPlayer。接收端需要支持该片源。投屏时使用系统播放器的音轨和字幕，VLC 外挂字幕、均衡器、画面效果与 A–B 循环不会随之传送。
+- **屏幕镜像**　MKV、RTSP 等不能直接交给系统的片源，在「投屏」中显示镜像指引。可用 iPhone 控制中心的「屏幕镜像」显示手机画面。若局域网媒体被拒绝访问，请检查「设置 → 隐私与安全性 → 本地网络」。
+
+详见 [Windows 测试步骤](Docs/WindowsInstall.md)。[Apple 的 AirPlay 设备选择器](https://developer.apple.com/documentation/avkit/avroutepickerview)负责显示附近的接收设备。[WebDAV 目录查询](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1)每次只读取一层，拒绝跳转到其他服务器。
+
+## 播放列表与章节
 
 1. 打开首页「播放列表」，点「加入两部测试片」，确认右侧显示「顺序连播」。点第一项 Tracks.mkv，必要时选择从头开始。
 2. 点播放页底部书签图标，在「视频章节」选择「中段」，画面跳到第 4 秒。再点书签图标，选「在当前时间添加书签」，用旁边的「…」改名。即使影片没有章节，也能自己添加书签。
@@ -70,13 +81,13 @@ bash Scripts/test.sh
 bash Scripts/package-ios.sh
 ```
 
-测试会选择本机可用的 iPhone 模拟器，覆盖文件类型过滤、轨道 ID、时间换算，以及使用实际内核打开测试片、切换音轨与内嵌字幕、调节延迟、挂载外挂字幕和导出原尺寸 PNG。另有旧资料库兼容、参数恢复、章节读取、书签、列表排序和连播行为测试。每次推送到 main 后 [GitHub Actions](https://github.com/kazeokamali/NovaPlayer/actions) 在 macOS 上运行同一脚本。
+测试会选择本机可用的 iPhone 模拟器，覆盖文件类型过滤、轨道 ID、时间换算，以及使用实际内核打开测试片、切换音轨与内嵌字幕、调节延迟、挂载外挂字幕和导出原尺寸 PNG。另有旧资料库兼容、参数恢复、章节读取、书签、列表排序和连播行为测试。网络测试用本机回环服务提供 WebDAV 目录和内置 MP4，同时检查原生播放器的进度交接。真实电视、NAS、HLS 和 RTSP 片源仍需单独验证。每次推送到 main 后 [GitHub Actions](https://github.com/kazeokamali/NovaPlayer/actions) 在 macOS 上运行同一脚本。
 
 [测试素材生成脚本](Scripts/make_samples.py) 仅在重新生成样片时需要 Python 3 和带 libx264 的 FFmpeg。样片使用合成色条与单频信号，不含第三方影片。
 
 资料库以 JSON 写入应用的 Application Support 目录，包含本地路径、访问书签、观看时间、进度、手动选择的内嵌轨道和倍速。每隔约 5 秒以及暂停、切后台和关闭时保存。刚开始、接近片尾或已看完的视频默认从头播放。缩略图在本地生成，系统无法提取画面时使用格式图标。外挂字幕文件需要重新选择。移除位置后，已保存的单个视频记录仍会保留。
 
-V0.4 暂不提供独立投屏、后台播放、画中画和网络媒体库。容器可打开不代表所有编码都能解码。模拟器不能判定真机硬件解码、HDR、发热或功耗，详见[真机验收清单](Docs/DeviceChecks.md)。
+V0.5 暂不提供视频转码、Chromecast、DLNA 投送、后台播放和画中画。网络播放不支持截图。容器可打开不代表所有编码都能解码。模拟器不能判定真机硬件解码、HDR、发热或功耗，详见[真机验收清单](Docs/DeviceChecks.md)。
 
 ## 源码与依赖
 

@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.4.0 构建 8 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V0.5.0 构建 10 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.4.0-8\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.5.0-10\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -37,14 +37,32 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.4.0-8\NovaPlayer-unsigned.ipa
 
 ## 五、用一分钟验收
 
-使用与原版相同的账户和应用标识覆盖安装，无需卸载。打开首页「播放列表 → 加入两部测试片」，选择顺序连播，再点 Tracks.mkv。点底部书签图标，试试跳到「中段」并添加书签。播放结束后应自动切到 Pattern.mp4。点顶部的锁形图标可防止误碰控件，轻点画面再点「解除锁定」即可恢复。
+使用与原版相同的账户和应用标识覆盖安装，无需卸载。V0.5 首页会出现「网络播放」。先播放内置 MP4，点「… → 投屏」，在系统播放器右下角选择 AirPlay 设备。如果没有电视，可以直接点「返回播放器」检查进度。MKV 请使用控制中心的「屏幕镜像」。
+
+打开首页「播放列表 → 加入两部测试片」，选择顺序连播，再点 Tracks.mkv。点底部书签图标，试试跳到「中段」并添加书签。播放结束后应自动切到 Pattern.mp4。点顶部的锁形图标可防止误碰控件，轻点画面再点「解除锁定」即可恢复。
 
 1. 先调低音量。点「播放测试片 → MKV · 双音轨与中英字幕」。内置样片约 12 秒，结束后可以重播。
 2. 点一下画面显示控件。点波形图标，切换 Low 和 High 两条音轨，音高应有明显变化。
 3. 点字幕气泡，依次选择中文、英文和关闭。再选「试用外挂字幕 → ASS」，播放到有字幕的位置，画面顶部应出现黄色文字。在字幕气泡菜单选择「字幕同步与样式」可调整出现时间。
 4. 要播放自己的影片，回首页点「打开视频 → 浏览」，选择「我的 iPhone」或 iCloud 云盘里已下载的视频。外挂字幕可在字幕菜单里点「加载外挂字幕」，选择 SRT 或 ASS 后点播放继续。更多项目见[真机验收清单](DeviceChecks.md)。
 
-## 六、更新与续签
+## 六、用 Windows 和 iPhone 测试网络播放
+
+电脑和 iPhone 连接同一可信局域网。此测试不需要 NAS。脚本仅共享内置的两部测试片，局域网内能够连接此端口的设备无需密码即可读取，测试结束后请关闭。
+
+1. 在 Windows PowerShell 运行下面两行，保持窗口打开。只在可信的专用网络中使用。如果系统询问是否向网络开放 Python，请根据网络环境选择，避免在公用网络开放。
+
+```powershell
+Set-Location -LiteralPath 'C:\Users\Es\ios_projects\NovaPlayer'
+python Scripts/share_samples.py --lan
+```
+
+2. 如果检测到多个地址，执行 `ipconfig` 查看连接到手机所在网络的 IPv4 地址，然后把命令中的 `--lan` 换成 `--host 电脑的IPv4地址`。
+3. 打开手机 NovaPlayer → 网络播放 → WebDAV，输入窗口中 WebDAV 行的完整地址，点「浏览目录」。在本地网络权限弹窗中允许访问。这个临时服务不做 Bonjour 广播，需手动输入。
+4. 选择 Tracks.mkv，确认能播出画面并切换音轨。也可以在「视频地址」里输入窗口中 Video 行的完整地址，测试 MP4 直链和拖动进度。若连接失败，请检查两台设备是否在同一子网，以及路由器是否开启访客隔离。
+5. 回电脑窗口按 Ctrl+C 停止测试服务。脚本不会修改系统防火墙或注册后台服务。
+
+## 七、更新与续签
 
 **USB 直装**　免费账户的描述文件通常 7 天后失效。建议第 6 天用同一 Apple 账户重复第二、三节，选择原 IPA 即可重新签名。升级则选新版 IPA，不必先删除旧版。无需每周重新编译。[Apple 免费账户限制](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 
@@ -74,4 +92,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.4.0-8/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.5.0-10/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
