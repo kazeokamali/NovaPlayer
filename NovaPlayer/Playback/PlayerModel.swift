@@ -111,6 +111,14 @@ final class PlayerModel: ObservableObject {
     var isSample: Bool { current?.sample == true }
     var location: String { current.map { library.location(for: $0) } ?? "" }
 
+    func localMediaDetails() async -> LocalMediaDetails? {
+        guard let video, video.url.isFileURL else { return nil }
+        // Retain the selected file and its security scope until both reads finish.
+        defer { withExtendedLifetime(video) {} }
+        let details = await LocalMediaDetails.read(video.url)
+        return self.video === video && !Task.isCancelled ? details : nil
+    }
+
     init(engine: any PlaybackEngine, storage: URL = MediaLibrary.storageURL) {
         self.engine = engine
         self.storage = storage

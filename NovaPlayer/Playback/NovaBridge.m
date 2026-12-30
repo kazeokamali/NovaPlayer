@@ -28,6 +28,10 @@ NSArray *NovaChapters(id object) {
     return [player chapterDescriptionsOfTitle:player.currentTitleIndex];
 }
 
+NSString *NovaCodecName(uint32_t codec, NSString *trackType) {
+    return [VLCMedia codecNameForFourCC:codec trackType:trackType] ?: @"";
+}
+
 // The iOS framework exports libVLC's 3.x memory-output API, but does not
 // package the C headers. Keep this narrow declaration next to the adapter.
 #import <ImageIO/ImageIO.h>

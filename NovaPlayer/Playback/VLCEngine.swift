@@ -35,6 +35,11 @@ final class VLCEngine: PlaybackEngine {
         player = nil
     }
 
+    func mediaProbe() -> MediaProbe {
+        guard let player else { return MediaProbe() }
+        return MediaProbe.read(from: player)
+    }
+
     func snapshot() -> PlaybackState {
         guard let p = player else { return PlaybackState() }
         var state = PlaybackState()

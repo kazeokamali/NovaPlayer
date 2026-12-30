@@ -12,6 +12,95 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(Track.list(ids: [9], names: []).first?.name, "轨道 9")
     }
 
+    func testMediaReportDistinguishesRateUnitsAndFrameEstimates() throws {
+        XCTAssertEqual(MediaProbe.bitsPerSecond(0.125), 1_000_000)
+        XCTAssertNil(MediaProbe.bitsPerSecond(.nan))
+        XCTAssertNil(MediaProbe.bitsPerSecond(-1))
+        XCTAssertEqual(MediaReport.bitrate(1_000_000), "1.00 Mb/s")
+        XCTAssertEqual(MediaReport.bitrate(48_000), "48.0 kb/s")
+        XCTAssertNil(MediaReport.bitrate(.infinity))
+        XCTAssertEqual(MediaReport.progress(position: 5, duration: 0), "00:05")
+        XCTAssertEqual(MediaReport.progress(position: 5, duration: 10), "00:05 / 00:10  ·  50.0%")
+        XCTAssertEqual(MediaReport.estimatedFrames(position: 5, duration: 12, fps: 24), "≈ 120 / 288")
+        XCTAssertNil(MediaReport.estimatedFrames(position: 5, duration: 0, fps: 24))
+        XCTAssertNil(MediaReport.estimatedFrames(position: 5, duration: 12, fps: nil))
+        let file = LocalMediaDetails(byteCount: 250_000, video: nil)
+        XCTAssertEqual(file.averageBitrate(duration: 2), 1_000_000)
+        XCTAssertNil(file.averageBitrate(duration: 0))
+    }
+
+    func testVLCTrackMetadataHandlesNonSquarePixelsAndSparseIDs() throws {
+        var raw: [String: Any] = ["id": 42, "type": "video", "codec": 0x34363268,
+                                  "width": 720, "height": 576, "sar_num": 16, "sar_den": 15,
+                                  "frame_rate_num": 24000, "frame_rate_den": 1001, "bitrate": 0]
+        let track = try XCTUnwrap(MediaProbe.track(from: raw, videoID: 42, audioID: 2, subtitleID: -1))
+        XCTAssertTrue(track.selected)
+        XCTAssertEqual(track.fourCC, "h264")
+        XCTAssertEqual(track.dimensions, "720 × 576")
+        XCTAssertEqual(track.pixelAspect, "16:15")
+        XCTAssertEqual(track.displayAspect, "4:3")
+        XCTAssertEqual(try XCTUnwrap(track.fps), 23.976, accuracy: 0.001)
+        XCTAssertNil(track.bitrate)
+        raw["frame_rate_den"] = 0
+        raw["sar_den"] = 0
+        raw["language"] = "https://example.org/?token=secret"
+        let partial = try XCTUnwrap(MediaProbe.track(from: raw, videoID: 3, audioID: 42, subtitleID: -1))
+        XCTAssertNil(partial.fps)
+        XCTAssertNil(partial.displayAspect)
+        XCTAssertNil(partial.language)
+        XCTAssertFalse(partial.selected)
+        let report = MediaReport(probe: MediaProbe(tracks: [track]))
+        XCTAssertNil(report.track(.audio, id: 42))
+        XCTAssertEqual(report.track(.video, id: 42), track)
+        XCTAssertNil(MediaProbe.fourCC(0))
+    }
+
+    func testHEVCConfigurationRequiresValidHeader() throws {
+        var data = Data(repeating: 0, count: 23)
+        data[0] = 1
+        data[13] = 0xf0
+        data[15] = 0xfc
+        data[16] = 0xfd
+        data[17] = 0xfa
+        data[18] = 0xfa
+        data[21] = 3
+        let result = try XCTUnwrap(VideoMetadata.hevcFormat(data))
+        XCTAssertEqual(result.bitDepth, 10)
+        XCTAssertEqual(result.chromaSubsampling, "4:2:0")
+        XCTAssertNil(VideoMetadata.hevcFormat(data.prefix(22)))
+        data[18] = 0xf8
+        XCTAssertNil(VideoMetadata.hevcFormat(data)?.bitDepth)
+        data[16] = 1
+        XCTAssertNil(VideoMetadata.hevcFormat(data))
+    }
+
+    func testSupplementalMetadataIsLocalAndFormatSpecific() async throws {
+        let mp4 = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        let mkv = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let local = await LocalMediaDetails.read(mp4)
+        let expected = try mp4.resourceValues(forKeys: [.fileSizeKey])
+        XCTAssertEqual(local?.byteCount, expected.fileSize.map { Int64($0) })
+        XCTAssertEqual(local?.video?.fourCC, "avc1")
+        XCTAssertGreaterThan(local?.video?.estimatedDataRate ?? 0, 0)
+        let other = await LocalMediaDetails.read(mkv)
+        XCTAssertNil(other?.video)
+        XCTAssertGreaterThan(other?.byteCount ?? 0, 0)
+        let remote = try XCTUnwrap(URL(string: "https://example.org/tokenized.mp4?key=secret"))
+        let ignored = await LocalMediaDetails.read(remote)
+        XCTAssertNil(ignored)
+    }
+
+    @MainActor
+    func testDeviceDiagnosticsUseRouteTypesAndScreenLimits() async {
+        XCTAssertEqual(DeviceMetrics.routeLabel(.builtInSpeaker), "内置扬声器")
+        XCTAssertEqual(DeviceMetrics.routeLabel(.bluetoothA2DP), "蓝牙音频（A2DP）")
+        let device = DeviceMetrics.read()
+        XCTAssertFalse(device.appVersion.isEmpty)
+        XCTAssertGreaterThan(device.nativeWidth, 0)
+        XCTAssertGreaterThan(device.maximumFramesPerSecond, 0)
+        XCTAssertFalse(device.audioRoute.isEmpty)
+    }
+
     func testLockStartsClearAndOnlyRevealsOnTap() {
         var lock = ControlLock.hidden
         lock.hide()
@@ -90,6 +179,16 @@ final class PlaybackTests: XCTestCase {
             $0.phase == .playing && $0.canSeek && $0.elapsed > 0 && $0.audio.count == 2 && $0.subtitles.count == 2
         }
         try await waitFor(engine) { $0.chapters.count == 3 }
+        let input = MediaReport(probe: engine.mediaProbe())
+        XCTAssertEqual(input.video?.dimensions, "640 × 360")
+        XCTAssertEqual(input.video?.fourCC, "h264")
+        XCTAssertEqual(try XCTUnwrap(input.video?.fps), 24, accuracy: 0.05)
+        XCTAssertEqual(input.probe.tracks.filter { $0.kind == .audio }.count, 2)
+        XCTAssertEqual(input.probe.tracks.filter { $0.kind == .subtitle }.count, 2)
+        XCTAssertEqual(input.track(.audio, id: engine.snapshot().audioID)?.sampleRate, 44_100)
+        try await waitFor(engine) { state in
+            state.elapsed > 0.7 && (engine.mediaProbe().stats?.decodedVideo ?? 0) > 0
+        }
         XCTAssertEqual(engine.snapshot().chapters.map(\.name), ["开场", "中段", "结尾"])
         XCTAssertEqual(engine.snapshot().chapters.map(\.time), [0, 4, 8])
         engine.pause()
@@ -104,6 +203,9 @@ final class PlaybackTests: XCTestCase {
         engine.selectAudio(audio.id)
         engine.selectSubtitle(subtitle.id)
         try await waitFor(engine) { $0.audioID == audio.id && $0.subtitleID == subtitle.id }
+        let changed = MediaReport(probe: engine.mediaProbe())
+        XCTAssertEqual(changed.track(.audio, id: audio.id)?.selected, true)
+        XCTAssertEqual(changed.track(.subtitle, id: subtitle.id)?.selected, true)
         engine.setDelay(milliseconds: 300)
         try await waitFor(engine) { $0.delayMS == 300 }
         engine.selectSubtitle(-1)
@@ -118,6 +220,11 @@ final class PlaybackTests: XCTestCase {
         try await waitFor(engine) {
             $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty && $0.delayMS == 0 && $0.chapters.isEmpty
         }
+        let mp4 = engine.mediaProbe()
+        XCTAssertEqual(mp4.tracks.filter { $0.kind == .audio }.count, 1)
+        XCTAssertFalse(mp4.tracks.contains { $0.kind == .subtitle })
+        engine.close()
+        XCTAssertEqual(engine.mediaProbe(), MediaProbe())
     }
 
     @MainActor
@@ -1090,6 +1197,9 @@ final class LibraryTests: XCTestCase {
         model.refresh()
         XCTAssertTrue(model.isNetwork)
         XCTAssertEqual(model.title, "example.org")
+        XCTAssertEqual(model.location, "example.org")
+        let localDetails = await model.localMediaDetails()
+        XCTAssertNil(localDetails)
         model.addMark()
         model.includeCurrent()
         model.close()

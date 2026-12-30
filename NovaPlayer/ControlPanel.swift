@@ -28,6 +28,10 @@ struct ControlPanel: View {
     @ObservedObject var model: PlayerModel
     @Binding var page: PanelPage?
     let choose: (ImportKind) -> Void
+    let report: MediaReport
+    @Binding var showInfoOverlay: Bool
+    @State private var infoTab = MediaTab.overview
+    @State private var localDetails: LocalMediaDetails?
     @State private var pinned = false
     @State private var stored = false
 
@@ -48,6 +52,11 @@ struct ControlPanel: View {
                             ForEach(tabs, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
                         }.pickerStyle(.segmented)
                     }
+                    if page == .info {
+                        Picker("媒体信息类别", selection: $infoTab) {
+                            ForEach(MediaTab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
+                        }.pickerStyle(.segmented)
+                    }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             switch page {
@@ -60,11 +69,16 @@ struct ControlPanel: View {
                                 PlaylistView(model: model, addFiles: { page = nil; choose(.enqueue) },
                                              selected: { page = nil })
                             case .points: NavigationPointsView(model: model) { page = nil }
-                            case .info: info
+                            case .info:
+                                MediaInfoView(model: model, report: report, local: localDetails, tab: infoTab,
+                                              showingOverlay: showInfoOverlay) {
+                                    showInfoOverlay.toggle()
+                                    page = nil
+                                }
                             case nil: EmptyView()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.scrollIndicators(.automatic).id(page)
+                    }.scrollIndicators(.automatic).id(page == .info ? infoTab.rawValue : page?.rawValue)
                 }
                 .padding(16)
                 .frame(width: wide ? min(350, proxy.size.width * 0.53) : proxy.size.width,
@@ -73,6 +87,11 @@ struct ControlPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12)))
             }
         }.foregroundStyle(.white)
+        .task(id: page == .info ? model.currentKey : nil) {
+            guard page == .info, localDetails == nil else { return }
+            let details = await model.localMediaDetails()
+            if !Task.isCancelled { localDetails = details }
+        }
         .onChange(of: model.settings) { _, _ in stored = false }
     }
 
@@ -112,6 +131,7 @@ struct ControlPanel: View {
 
     private var mainMenu: some View {
         VStack(spacing: 4) {
+            row("媒体信息", PanelPage.info.icon, showInfoOverlay ? "实时显示中" : "轨道与实时统计") { page = .info }
             row("投屏", "airplayvideo", model.supportsSystemPlayback ? "AirPlay" : "屏幕镜像指南") {
                 page = nil
                 model.beginSystemPlayback(.airPlay)
@@ -134,8 +154,6 @@ struct ControlPanel: View {
             ForEach(tabs, id: \.self) { tab in
                 row(tab.rawValue, tab.icon, detail(tab)) { page = tab }
             }
-            Divider()
-            row("媒体信息", PanelPage.info.icon) { page = .info }
             Divider()
             row(stored ? "已保存为默认" : "设为默认", stored ? "checkmark.circle" : "square.and.arrow.down") {
                 model.saveDefaults()
@@ -271,15 +289,6 @@ struct ControlPanel: View {
         Text("再次打开视频时的默认操作").font(.caption).foregroundStyle(.secondary)
     }
 
-    @ViewBuilder private var info: some View {
-        Text(model.title).font(.headline).textSelection(.enabled)
-        Label(model.location, systemImage: "folder").foregroundStyle(.secondary)
-        Divider()
-        LabeledContent("时长", value: model.isNetwork && state.duration <= 0 ? "未知或直播" : PlaybackState.clock(state.duration))
-        LabeledContent("音轨", value: "\(state.audio.count)")
-        LabeledContent("字幕轨道", value: "\(state.subtitles.count)")
-        LabeledContent("播放内核", value: "MobileVLCKit 3.7.5")
-    }
 }
 
 struct SleepMenu: View {

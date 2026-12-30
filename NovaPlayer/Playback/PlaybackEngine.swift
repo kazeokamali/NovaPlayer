@@ -56,6 +56,7 @@ protocol PlaybackEngine: AnyObject {
     func open(_ url: URL, margin: Int)
     func close()
     func snapshot() -> PlaybackState
+    func mediaProbe() -> MediaProbe
     func play()
     func pause()
     func seek(seconds: Double)
@@ -73,5 +74,6 @@ protocol PlaybackEngine: AnyObject {
 }
 
 extension PlaybackEngine {
+    func mediaProbe() -> MediaProbe { MediaProbe() }
     func open(_ url: URL) { open(url, margin: 0) }
 }

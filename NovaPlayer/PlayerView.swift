@@ -9,11 +9,23 @@ struct PlayerView: View {
     @State private var showControls = true
     @State private var panel: PanelPage?
     @State private var remember = false
+    @State private var showInfoOverlay = false
+    @State private var report = MediaReport()
     @State private var controlLock = ControlLock.unlocked
     private var locked: Bool { controlLock != .unlocked }
 
     private var state: PlaybackState { model.state }
     private var active: Bool { state.phase != .idle }
+
+    private var controlsVisible: Bool { showControls || state.phase != .playing }
+    private var inspectionKey: String? {
+        guard scenePhase == .active, !locked, model.systemSession == nil, !importing,
+              !model.presentingNetwork, !model.showingNavigator, model.transcript == nil,
+              model.frame == nil, model.pending == nil, !model.busy else { return nil }
+        if panel == .info { return model.currentKey }
+        guard showInfoOverlay, panel == nil, state.phase == .playing || state.phase == .paused else { return nil }
+        return model.currentKey
+    }
 
     var body: some View {
         ZStack {
@@ -35,6 +47,10 @@ struct PlayerView: View {
             if !active {
                 LibraryView(model: model, choose: choose)
             } else {
+                if panel == nil, showInfoOverlay, inspectionKey != nil {
+                    MediaOverlay(model: model, report: report, compact: controlsVisible)
+                        .allowsHitTesting(false)
+                }
                 if locked {
                     Color.clear.ignoresSafeArea().contentShape(Rectangle())
                         .onTapGesture { controlLock.tapVideo() }
@@ -44,7 +60,7 @@ struct PlayerView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { unlock() }
                     if controlLock == .revealed { unlockButton }
-                } else if panel == nil && (showControls || state.phase != .playing) {
+                } else if panel == nil && controlsVisible {
                     controls
                 }
                 if state.phase == .loading {
@@ -61,13 +77,26 @@ struct PlayerView: View {
                         }
                     }.padding().background(.regularMaterial, in: .rect(cornerRadius: 16))
                 }
-                if panel != nil { ControlPanel(model: model, page: $panel, choose: choose) }
+                if panel != nil {
+                    ControlPanel(model: model, page: $panel, choose: choose, report: report,
+                                 showInfoOverlay: $showInfoOverlay)
+                }
             }
             if model.busy {
                 Color.black.opacity(0.28).ignoresSafeArea()
                 ProgressView("正在访问文件…").padding().background(.regularMaterial, in: .capsule)
             }
             if let request = model.pending { resumeCard(request.movie) }
+        }
+        .task(id: inspectionKey) {
+            guard let key = inspectionKey else { report = MediaReport(); return }
+            while !Task.isCancelled && model.currentKey == key {
+                report = MediaReport(probe: model.engine.mediaProbe(), device: DeviceMetrics.read())
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+        .onChange(of: showInfoOverlay) { _, enabled in
+            if enabled && state.phase == .playing { showControls = false }
         }
         .task(id: controlLock) {
             guard controlLock == .revealed else { return }
@@ -102,6 +131,7 @@ struct PlayerView: View {
             if phase == .failed || phase == .ended || phase == .paused { unlock() }
         }
         .onChange(of: model.currentKey) { _, _ in
+            showInfoOverlay = false
             unlock()
             panel = nil
         }
@@ -205,8 +235,14 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
                 Button { model.close() } label: { icon("xmark", "关闭视频") }
-                Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
-                Spacer()
+                Button { panel = .info } label: {
+                    HStack(spacing: 6) {
+                        Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: showInfoOverlay ? "info.circle.fill" : "info.circle")
+                            .foregroundStyle(showInfoOverlay ? Color.mint : Color.white)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityLabel("媒体信息，\(model.title)")
+                Spacer(minLength: 0)
                 Button {
                     controlLock = .hidden
                 } label: { icon("lock.open", "锁定播放控件") }
