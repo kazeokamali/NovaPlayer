@@ -1,6 +1,7 @@
 import XCTest
 import Network
 import AVFoundation
+import AVKit
 import UIKit
 @testable import NovaPlayer
 
@@ -600,6 +601,41 @@ final class LibraryTests: XCTestCase {
         model.refresh()
         XCTAssertEqual(engine.state.phase, .paused)
         model.close()
+    }
+
+    @MainActor
+    func testPictureInPictureCallbacksRestoreOnlyTheActiveSession() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        let session = SystemPlaybackSession(file: OpenFile(url), position: 0, playing: true,
+                                            mode: .multitasking, rate: 1)
+        let controller = AVPlayerViewController()
+        controller.player = session.player
+        defer { controller.player = nil; session.stop() }
+        XCTAssertFalse(session.playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(controller))
+        session.backgroundAudio = false
+        session.playerViewControllerWillStartPictureInPicture(controller)
+        let restored = await withCheckedContinuation { continuation in
+            session.playerViewController(controller, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: {
+                continuation.resume(returning: $0)
+            })
+        }
+        XCTAssertTrue(restored)
+        XCTAssertTrue(session.floating)
+        session.enterBackground()
+        XCTAssertTrue(session.playWhenReady)
+        session.playerViewControllerDidStopPictureInPicture(controller)
+        session.playerViewController(controller, failedToStartPictureInPictureWithError: URLError(.unknown))
+        controller.player = nil
+        let stale = await withCheckedContinuation { continuation in
+            session.playerViewController(controller, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: {
+                continuation.resume(returning: $0)
+            })
+        }
+        XCTAssertFalse(stale)
+        XCTAssertFalse(session.floating)
+        XCTAssertNotNil(session.pipIssue)
+        session.enterBackground()
+        XCTAssertFalse(session.playWhenReady)
     }
 
     @MainActor

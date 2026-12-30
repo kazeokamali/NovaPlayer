@@ -114,29 +114,36 @@ final class SystemPlaybackSession: NSObject, ObservableObject, Identifiable, AVP
         player.replaceCurrentItem(with: nil)
     }
 
-    func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
-        floating = true
-        pipIssue = nil
+    nonisolated func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        DispatchQueue.main.async { [weak self] in
+            self?.floating = true
+            self?.pipIssue = nil
+        }
     }
 
-    func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(
+    nonisolated func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(
         _ playerViewController: AVPlayerViewController
     ) -> Bool { false }
 
-    func playerViewController(_ playerViewController: AVPlayerViewController,
+    nonisolated func playerViewController(_ playerViewController: AVPlayerViewController,
                               failedToStartPictureInPictureWithError error: Error) {
-        floating = false
-        pipIssue = "无法启动画中画，请检查设备支持和当前片源。仍可使用后台音频。"
+        DispatchQueue.main.async { [weak self] in
+            self?.floating = false
+            self?.pipIssue = "无法启动画中画，请检查设备支持和当前片源。仍可使用后台音频。"
+        }
     }
 
-    func playerViewController(_ playerViewController: AVPlayerViewController,
+    nonisolated func playerViewController(_ playerViewController: AVPlayerViewController,
                               restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
         // The inline player remains mounted in its sheet throughout PiP.
-        completion(!stopped && playerViewController.player === player)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { completion(false); return }
+            completion(!self.stopped && playerViewController.player === self.player)
+        }
     }
 
-    func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
-        floating = false
+    nonisolated func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        DispatchQueue.main.async { [weak self] in self?.floating = false }
     }
 }
 
