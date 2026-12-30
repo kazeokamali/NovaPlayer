@@ -84,6 +84,9 @@ final class PlayerModel: ObservableObject {
     private var video: OpenFile?
     private var current: Movie?
     private var pendingSeek: Double?
+    private var pendingSegment: VideoMark?
+    @Published var showingNavigator = false
+    private var resumeAfterNavigator: String?
     private var seekRequestedAt: Date?
     private var lastSave = Date.distantPast
     private var restoreAudio: Int32?
@@ -168,6 +171,7 @@ final class PlayerModel: ObservableObject {
         let position = state.canSeek ? (pendingSeek ?? state.elapsed) : 0
         checkpoint()
         pendingSeek = nil
+        pendingSegment = nil
         setLoop(false)
         systemSession = SystemPlaybackSession(file: video, position: position, playing: playing, mode: mode, rate: rate)
         // Keep the file grant, but release VLC's decoder and network connection.
@@ -222,6 +226,7 @@ final class PlayerModel: ObservableObject {
         // A delayed file open or sheet dismissal must not resume playback.
         returnAfterNetwork = nil
         resumeAfterTranscript = nil
+        resumeAfterNavigator = nil
         if busy { openGeneration += 1; busy = false }
         if let systemSession {
             systemSession.pause()
@@ -444,6 +449,7 @@ final class PlayerModel: ObservableObject {
     func setForeground(_ value: Bool) {
         foreground = value
         if !value {
+            resumeAfterNavigator = nil
             openGeneration += 1
             busy = false
             if let systemSession {
@@ -453,16 +459,91 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    static let skipOptions = [5, 10, 15, 30, 60]
+    var skipSeconds: Int {
+        guard let value = library.skipSeconds, Self.skipOptions.contains(value) else { return 10 }
+        return value
+    }
+
+    func setSkipSeconds(_ value: Int) {
+        guard Self.skipOptions.contains(value) else { return }
+        library.skipSeconds = value
+        save()
+    }
+
+    func skip(forward: Bool) {
+        guard state.canSeek else { return }
+        let delta = Double(skipSeconds) * (forward ? 1 : -1)
+        seek(min(state.duration, max(0, state.elapsed + delta)))
+    }
+
+    var canNavigate: Bool {
+        state.canSeek && pendingSeek == nil && systemSession == nil &&
+            (state.phase == .playing || state.phase == .paused)
+    }
+
+    func showNavigator() {
+        guard canNavigate else { return }
+        resumeAfterNavigator = state.phase == .playing ? currentKey : nil
+        if resumeAfterNavigator != nil { pause() }
+        if canNavigate { showingNavigator = true }
+    }
+
+    func endNavigation() {
+        defer { resumeAfterNavigator = nil }
+        guard let key = resumeAfterNavigator, currentKey == key, foreground, state.phase == .paused else { return }
+        engine.play()
+    }
+
+    func preview(at time: Double) async -> Data? {
+        guard let video, video.url.isFileURL, state.canSeek, time.isFinite, time >= 0,
+              time < state.duration, !Task.isCancelled else { return nil }
+        let data = await SeekPreview.shared.image(file: video, size: state.videoSize, time: time)
+        guard !Task.isCancelled, self.video === video else { return nil }
+        return data
+    }
+
     func addMark() {
-        guard state.canSeek, current != nil else { return }
-        let time = state.elapsed
-        guard !marks.contains(where: { abs($0.time - time) < 0.5 }) else {
-            message = "此处已有书签。"
-            return
+        if let issue = storeMark(at: state.elapsed) { message = issue }
+    }
+
+    func storeMark(at time: Double, end: Double? = nil, name: String = "") -> String? {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var mark = VideoMark(name: clean, time: time, endTime: end)
+        guard current != nil, state.canSeek, mark.isValid(duration: state.duration) else {
+            return "请选择片内时间，循环片段至少需要 1 秒。"
         }
-        marks.append(VideoMark(name: "书签 " + PlaybackState.clock(time), time: time))
+        let duplicate = marks.contains { previous in
+            if let end, let other = previous.endTime {
+                return abs(previous.time - time) < 0.001 && abs(other - end) < 0.001
+            }
+            return previous.endTime == nil && end == nil && abs(previous.time - time) < 0.5
+        }
+        guard !duplicate else { return end == nil ? "此处已有书签。" : "这个片段已保存。" }
+        if clean.isEmpty { mark.name = (end == nil ? "书签 " : "片段 ") + PlaybackState.clock(time) }
+        marks.append(mark)
         marks.sort { $0.time < $1.time }
         saveMarks()
+        return nil
+    }
+
+    func saveLoop() {
+        guard let a = loop.a, let b = loop.b else { return }
+        if let issue = storeMark(at: a, end: b) { message = issue }
+    }
+
+    func activateMark(_ mark: VideoMark) {
+        guard mark.isValid(duration: state.duration) else {
+            message = "书签时间超出当前视频范围。"
+            return
+        }
+        guard let end = mark.endTime else { jump(to: mark.time); return }
+        guard state.canSeek || state.phase == .ended else { return }
+        loop.markStart(mark.time)
+        loop.markEnd(end)
+        if sleepPlan == .endOfItem { setSleepPlan(nil) }
+        if state.phase == .ended { restart(at: mark.time) }
+        else { setLoop(true) }
     }
 
     func renameMark(_ id: UUID, to name: String) {
@@ -494,7 +575,7 @@ final class PlayerModel: ObservableObject {
         guard let movie = library.movies.first(where: { $0.id == entry.movie.id }),
               let mark = movie.marks?.first(where: { $0.id == entry.id }),
               mark.time.isFinite, mark.time >= 0 else { return }
-        reopen(movie, mode: .restart, position: mark.time)
+        reopen(movie, mode: .restart, mark: mark)
     }
 
     func editSavedMark(_ entry: MediaLibrary.SavedMark, name: String?) {
@@ -513,7 +594,7 @@ final class PlayerModel: ObservableObject {
         save()
     }
 
-    func reopen(_ movie: Movie, mode: ResumeMode? = nil, fromPlaylist: Bool = false, position: Double? = nil) {
+    func reopen(_ movie: Movie, mode: ResumeMode? = nil, fromPlaylist: Bool = false, mark: VideoMark? = nil) {
         guard !busy else { return }
         let place = library.places.first { $0.id == movie.folderID }
         busy = true
@@ -530,7 +611,7 @@ final class PlayerModel: ObservableObject {
                 return
             }
             prepare(file, previous: movie, place: place, relative: movie.relativePath, mode: mode,
-                    fromPlaylist: fromPlaylist, position: position)
+                    fromPlaylist: fromPlaylist, mark: mark)
         }
     }
 
@@ -570,7 +651,7 @@ final class PlayerModel: ObservableObject {
     }
 
     private func prepare(_ file: OpenFile, previous: Movie? = nil, place: Place? = nil,
-                         relative: String? = nil, mode: ResumeMode? = nil, fromPlaylist: Bool = false, position: Double? = nil) {
+                         relative: String? = nil, mode: ResumeMode? = nil, fromPlaylist: Bool = false, mark: VideoMark? = nil) {
         guard file.readable else { message = "无法读取视频。请确认已下载并重新选择。"; return }
         let url = file.url
         let sample = url.deletingLastPathComponent().path == Bundle.main.bundlePath
@@ -593,8 +674,8 @@ final class PlayerModel: ObservableObject {
         if !sample { movie.bookmark = (try? file.bookmark()) ?? movie.bookmark }
         let request = PendingMovie(file: file, movie: movie, fromPlaylist: fromPlaylist)
         let behavior = mode ?? library.mode
-        if let position {
-            start(request, resume: false, position: position)
+        if let mark {
+            start(request, resume: false, mark: mark)
         } else if movie.resumeTime != nil && behavior == .ask {
             pending = request
         } else {
@@ -609,7 +690,7 @@ final class PlayerModel: ObservableObject {
         start(request, resume: resume)
     }
 
-    private func start(_ request: PendingMovie, resume: Bool, position: Double? = nil) {
+    private func start(_ request: PendingMovie, resume: Bool, mark: VideoMark? = nil) {
         let carryTimer = request.fromPlaylist && playingList && sleepPlan != .endOfItem ? sleepPlan : nil
         close()
         if let carryTimer { setSleepPlan(carryTimer) }
@@ -620,7 +701,8 @@ final class PlayerModel: ObservableObject {
         marks = request.movie.marks ?? []
         playingList = request.fromPlaylist
         title = request.movie.name
-        pendingSeek = position ?? (resume ? request.movie.resumeTime : nil)
+        pendingSeek = mark?.time ?? (resume ? request.movie.resumeTime : nil)
+        pendingSegment = mark?.endTime == nil ? nil : mark
         restoreAudio = request.movie.audioID
         restoreSubtitle = request.movie.subtitleID
         restoring = true
@@ -672,6 +754,7 @@ final class PlayerModel: ObservableObject {
         guard let video else { return }
         endedInSystem = false
         pendingSeek = position > 0.1 ? position : nil
+        pendingSegment = nil
         seekRequestedAt = nil
         pauseAfterSeek = false
         restoreAudio = current?.audioID
@@ -780,13 +863,22 @@ final class PlayerModel: ObservableObject {
                     if abs(next.elapsed - target) < min(3, max(0.4, target / 2)) {
                         pendingSeek = nil
                         seekRequestedAt = nil
+                        if let mark = pendingSegment, let end = mark.endTime {
+                            pendingSegment = nil
+                            if mark.isValid(duration: next.duration) {
+                                loop.markStart(mark.time)
+                                loop.markEnd(end)
+                                loopSeekAt = Date()
+                            } else { message = "视频时长已变化，已跳到起点并停用片段循环。" }
+                        }
                     }
                 }
                 if pendingSeek != nil {
                     if next.elapsed > 5 || (seekRequestedAt?.timeIntervalSinceNow ?? 0) < -5 {
                         pendingSeek = nil
                         seekRequestedAt = nil
-                        message = "无法跳转到上次位置，将从当前位置播放。"
+                        pendingSegment = nil
+                        message = "无法跳转到指定时间，将从当前位置播放。"
                     } else { return }
                 }
             }
@@ -931,6 +1023,7 @@ final class PlayerModel: ObservableObject {
     func seek(_ seconds: Double) {
         if loop.enabled, let a = loop.a, let b = loop.b, seconds < a || seconds >= b { setLoop(false) }
         pendingSeek = nil
+        pendingSegment = nil
         seekRequestedAt = nil
         engine.seek(seconds: seconds)
     }
@@ -981,6 +1074,9 @@ final class PlayerModel: ObservableObject {
         externalTracks = [:]
         transcript = nil
         resumeAfterTranscript = nil
+        showingNavigator = false
+        resumeAfterNavigator = nil
+        pendingSegment = nil
         pendingSeek = nil
         seekRequestedAt = nil
         pendingSubtitle = nil

@@ -245,7 +245,14 @@ struct NavigationPointsView: View {
             }
             ForEach(model.marks) { mark in
                 HStack {
-                    point(mark.name, time: mark.time, active: false)
+                    Button { model.activateMark(mark); selected() } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(mark.name).font(.subheadline).lineLimit(2)
+                            Label(mark.timeLabel, systemImage: mark.endTime == nil ? "bookmark" : "repeat")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.mint)
+                        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .multilineTextAlignment(.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(!model.state.canSeek && model.state.phase != .ended)
                     Menu {
                         Button("修改名称", systemImage: "pencil") { name = mark.name; editing = mark }
                         Button("删除书签", systemImage: "trash", role: .destructive) { model.deleteMark(mark.id) }

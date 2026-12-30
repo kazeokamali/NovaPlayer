@@ -186,7 +186,14 @@ struct LoopView: View {
                     .disabled(model.loop.a == nil)
             }.buttonStyle(.bordered).font(.footnote.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             if model.loop.a != nil {
-                Button("清除标记") { model.clearLoop() }.font(.footnote).foregroundStyle(.mint)
+                HStack {
+                    if model.loop.complete {
+                        let saved = model.marks.contains { $0.time == model.loop.a && $0.endTime == model.loop.b }
+                        Button(saved ? "已保存片段" : "保存片段书签") { model.saveLoop() }.disabled(saved)
+                        Spacer()
+                    }
+                    Button("清除标记") { model.clearLoop() }
+                }.font(.footnote).foregroundStyle(.mint)
             }
             Text("在起点点 A，至少 1 秒后点 B。跳出区间会暂停循环。")
                 .font(.caption).foregroundStyle(.secondary)

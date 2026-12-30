@@ -71,6 +71,9 @@ struct PlayerView: View {
             scrub = nil
             panel = nil
         }
+        .sheet(isPresented: $model.showingNavigator, onDismiss: model.endNavigation) {
+            TimeNavigator(model: model)
+        }
         .sheet(isPresented: $model.presentingNetwork, onDismiss: model.dismissNetwork) {
             NetworkView(model: model)
         }
@@ -238,7 +241,9 @@ struct PlayerView: View {
                         .background(.black.opacity(0.65), in: .capsule)
                 }
                 HStack {
-                    Text(PlaybackState.clock(scrub ?? state.elapsed))
+                    Button { model.showNavigator() } label: {
+                        Text(PlaybackState.clock(scrub ?? state.elapsed)).frame(minHeight: 36)
+                    }.disabled(!model.canNavigate).accessibilityLabel("时间定位，当前 " + PlaybackState.clock(state.elapsed))
                     Slider(value: Binding(
                         get: { min(scrub ?? state.elapsed, max(1, state.duration)) },
                         set: { scrub = $0 }
@@ -249,6 +254,13 @@ struct PlayerView: View {
                         }
                     }
                     .disabled(!state.canSeek).accessibilityLabel("播放位置")
+                    .overlay(alignment: .top) {
+                        if let scrub, !model.isNetwork {
+                            TimePreview(model: model, time: min(scrub, max(0, state.duration - 0.05)))
+                                .frame(width: 160, height: 90).offset(y: -94)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     Text(model.isNetwork && state.duration <= 0 ? "网络流" : PlaybackState.clock(state.duration))
                 }.font(.caption.monospacedDigit())
                 HStack(spacing: 0) {
@@ -259,11 +271,11 @@ struct PlayerView: View {
                         default: icon("play.fill", "播放")
                         }
                     }.disabled(state.phase == .loading)
-                    Button { model.seek(state.elapsed - 10) } label: {
-                        icon("gobackward.10", "后退十秒")
+                    Button { model.skip(forward: false) } label: {
+                        icon("gobackward.\(model.skipSeconds)", "后退 \(model.skipSeconds) 秒")
                     }.disabled(!state.canSeek)
-                    Button { model.seek(state.elapsed + 10) } label: {
-                        icon("goforward.10", "前进十秒")
+                    Button { model.skip(forward: true) } label: {
+                        icon("goforward.\(model.skipSeconds)", "前进 \(model.skipSeconds) 秒")
                     }.disabled(!state.canSeek)
                     Spacer(minLength: 0)
                     Button { panel = .playlist } label: { icon("list.bullet.rectangle", "播放列表") }

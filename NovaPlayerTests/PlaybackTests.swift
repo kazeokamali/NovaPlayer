@@ -21,6 +21,24 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(PlaybackState.delayUS(70_000), 60_000_000)
     }
 
+    func testTimecodeFormatsAndBounds() {
+        XCTAssertEqual(Timecode.parse("83.5"), 83.5)
+        XCTAssertEqual(Timecode.parse(" 01：23,500 "), 83.5)
+        XCTAssertEqual(Timecode.parse("1:02:03.125"), 3723.125)
+        XCTAssertEqual(Timecode.parse("90:00"), 5400)
+        XCTAssertEqual(Timecode.format(59.99999), "01:00")
+        XCTAssertEqual(Timecode.format(3600.1), "1:00:00.100")
+        for value in [0.0, 0.001, 65.12, 3601.7, 12345.678] {
+            XCTAssertEqual(Timecode.parse(Timecode.format(value)) ?? -1, value, accuracy: 0.000001)
+        }
+        for invalid in ["", "1::3", "1:60", "1:65:02", "1:2:3:4", "1.1234", "-1", "1.", "1e5", "nan", "20秒", "999999999999"] {
+            XCTAssertNil(Timecode.parse(invalid), invalid)
+        }
+        XCTAssertFalse(VideoMark(name: "", time: 12).isValid(duration: 12))
+        XCTAssertFalse(VideoMark(name: "", time: 1, endTime: 1.9).isValid(duration: 12))
+        XCTAssertTrue(VideoMark(name: "", time: 11, endTime: 12).isValid(duration: 12))
+    }
+
     func testImportTypes() {
         let movie = URL(fileURLWithPath: "/test.Movie.MKV")
         XCTAssertTrue(ImportKind.video.accepts(movie))
@@ -71,6 +89,41 @@ final class PlaybackTests: XCTestCase {
         try await waitFor(engine) {
             $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty && $0.delayMS == 0 && $0.chapters.isEmpty
         }
+    }
+
+    @MainActor
+    func testPreviewDecodesLocalMKVWithoutMovingPlayback() async throws {
+        let engine = VLCEngine()
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = PlayerModel(engine: engine, storage: store)
+        defer {
+            model.close()
+            engine.surface.removeFromSuperview()
+            try? FileManager.default.removeItem(at: store)
+        }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")), as: .video)
+        try await waitFor(engine) { $0.phase == .playing && $0.canSeek && $0.elapsed > 0.3 && $0.videoSize.width == 640 }
+        model.refresh()
+        model.showNavigator()
+        try await waitFor(engine) { $0.phase == .paused }
+        model.refresh()
+        let original = model.state.elapsed
+        let first = await model.preview(at: 2)
+        let second = await model.preview(at: 8)
+        let frame = try XCTUnwrap(UIImage(data: try XCTUnwrap(first)))
+        XCTAssertEqual(frame.size.width, 480)
+        XCTAssertEqual(frame.size.height, 270)
+        XCTAssertNotNil(second)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(engine.snapshot().elapsed, original, accuracy: 0.35)
+        XCTAssertEqual(engine.snapshot().phase, .paused)
+        model.activateMark(VideoMark(name: "定位", time: 5.5))
+        model.endNavigation()
+        try await waitFor(engine) { $0.phase == .playing && $0.elapsed >= 5.1 && $0.elapsed < 7 }
     }
 
     @MainActor
@@ -399,6 +452,127 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(engine.target, 9)
         model.close()
         XCTAssertFalse(model.loop.complete)
+    }
+
+    @MainActor
+    func testNamedLoopBookmarkSurvivesReopeningAndSeeks() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("segments.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        let video = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        model.open(video, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 6, duration: 12, canSeek: true)
+        model.refresh()
+        XCTAssertNotNil(model.storeMark(at: 2, end: 2.9))
+        XCTAssertNotNil(model.storeMark(at: 2, end: 13))
+        XCTAssertNil(model.storeMark(at: 2.5, end: 7.5, name: " 重点 "))
+        XCTAssertNil(model.storeMark(at: 2.5))
+        XCTAssertNotNil(model.storeMark(at: 2.5, end: 7.5))
+        XCTAssertFalse(model.loop.enabled)
+        XCTAssertNil(engine.target)
+        model.close()
+        let restored = PlayerModel(engine: engine, storage: store)
+        let entry = try XCTUnwrap(restored.library.savedMarks(matching: "重点").first)
+        XCTAssertEqual(entry.mark.endTime, 7.5)
+        restored.openMark(entry)
+        for _ in 0..<100 {
+            if !restored.busy { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(restored.pending)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        restored.refresh()
+        XCTAssertEqual(engine.target, 2.5)
+        XCTAssertFalse(restored.loop.enabled)
+        engine.state.elapsed = 2.6
+        restored.refresh()
+        XCTAssertEqual(restored.loop.a, 2.5)
+        XCTAssertEqual(restored.loop.b, 7.5)
+        XCTAssertTrue(restored.loop.enabled)
+        restored.refresh()
+        engine.target = nil
+        engine.state.elapsed = 7.6
+        restored.refresh()
+        XCTAssertEqual(engine.target, 2.5)
+        restored.seek(9)
+        XCTAssertFalse(restored.loop.enabled)
+        restored.setSleepPlan(.endOfItem)
+        restored.activateMark(entry.mark)
+        XCTAssertNil(restored.sleepPlan)
+        restored.clearLoop()
+        restored.close()
+        XCTAssertEqual(try MediaLibrary.load(from: store).savedMarks(matching: "重点").count, 1)
+    }
+
+    @MainActor
+    func testNavigationSkipSettingsAndPauseRules() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("steps.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        let video = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.open(video, as: .video)
+        engine.state = PlaybackState(phase: .paused, elapsed: 6, duration: 12, canSeek: true)
+        model.refresh()
+        XCTAssertEqual(model.skipSeconds, 10)
+        model.setSkipSeconds(77)
+        XCTAssertEqual(model.skipSeconds, 10)
+        model.setSkipSeconds(5)
+        model.skip(forward: true)
+        XCTAssertEqual(engine.target, 11)
+        model.skip(forward: false)
+        XCTAssertEqual(engine.target, 1)
+        model.setSkipSeconds(30)
+        model.skip(forward: false)
+        XCTAssertEqual(engine.target, 0)
+        model.skip(forward: true)
+        XCTAssertEqual(engine.target, 12)
+        model.showNavigator()
+        XCTAssertTrue(model.showingNavigator)
+        model.endNavigation()
+        XCTAssertEqual(engine.state.phase, .paused)
+        engine.state.phase = .playing
+        model.refresh()
+        model.showNavigator()
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.setForeground(false)
+        model.setForeground(true)
+        model.endNavigation()
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.close()
+        XCTAssertEqual(PlayerModel(engine: engine, storage: store).skipSeconds, 30)
+    }
+
+    @MainActor
+    func testNetworkSegmentsStayPrivateAndLiveStreamsDisableNavigation() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("network.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        model.openStream(try NetworkMedia("https://example.org/demo.mp4?secret=local"))
+        engine.state = PlaybackState(phase: .playing)
+        model.refresh()
+        model.showNavigator()
+        XCTAssertFalse(model.showingNavigator)
+        engine.state = PlaybackState(phase: .playing, elapsed: 3, duration: 12, canSeek: true)
+        model.refresh()
+        let preview = await model.preview(at: 3)
+        XCTAssertNil(preview)
+        model.markA()
+        engine.state.elapsed = 8
+        model.refresh()
+        model.markB()
+        model.saveLoop()
+        XCTAssertEqual(model.marks.first?.endTime, 8)
+        model.close()
+        XCTAssertTrue(model.marks.isEmpty)
+        XCTAssertTrue(try MediaLibrary.load(from: store).movies.isEmpty)
+    }
+
+    func testLegacyPointBookmarkHasNoLoop() throws {
+        let data = Data(#"{"id":"5F1C25E2-6C1A-4B86-9847-BCA021F7522B","name":"旧书签","time":3.25}"#.utf8)
+        let mark = try JSONDecoder().decode(VideoMark.self, from: data)
+        XCTAssertNil(mark.endTime)
+        XCTAssertTrue(mark.isValid(duration: 12))
+        XCTAssertEqual(mark.timeLabel, "00:03.250")
     }
 
     func testChapterNamesAndMilliseconds() {

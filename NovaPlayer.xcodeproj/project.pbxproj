@@ -12,6 +12,8 @@
 		EEEEEEEEEEEEEEEEEEEEEE21 /* Build AirPlayView.swift */ = {isa = PBXBuildFile; fileRef = EEEEEEEEEEEEEEEEEEEEEE20; };
 		EEEEEEEEEEEEEEEEEEEEEE50 /* TranscriptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TranscriptView.swift"; sourceTree = "<group>"; };
 		EEEEEEEEEEEEEEEEEEEEEE51 /* Build TranscriptView.swift */ = {isa = PBXBuildFile; fileRef = EEEEEEEEEEEEEEEEEEEEEE50; };
+		EEEEEEEEEEEEEEEEEEEEEE60 /* TimeNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TimeNavigator.swift"; sourceTree = "<group>"; };
+		EEEEEEEEEEEEEEEEEEEEEE61 /* Build TimeNavigator.swift */ = {isa = PBXBuildFile; fileRef = EEEEEEEEEEEEEEEEEEEEEE60; };
 		EEEEEEEEEEEEEEEEEEEEEE40 /* Subtitles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Subtitles.swift"; sourceTree = "<group>"; };
 		EEEEEEEEEEEEEEEEEEEEEE41 /* Build Subtitles.swift */ = {isa = PBXBuildFile; fileRef = EEEEEEEEEEEEEEEEEEEEEE40; };
 		EEEEEEEEEEEEEEEEEEEEEE30 /* NetworkInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "NetworkInfo.plist"; sourceTree = "<group>"; };
@@ -136,7 +138,7 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA15 /* NovaPlayer Group */ = {
 			isa = PBXGroup;
-			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB20 /* ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB10 /* LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB00 /* MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC00 /* Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC10 /* Playback/NovaBridge.h */, CCCCCCCCCCCCCCCCCCCCCC20 /* Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC30 /* FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC40 /* AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD00 /* Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD10 /* PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE00 /* NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE10 /* NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE20 /* AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE50 /* TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE40 /* Subtitles.swift */, EEEEEEEEEEEEEEEEEEEEEE30 /* NetworkInfo.plist */, );
+			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB20 /* ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB10 /* LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB00 /* MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC00 /* Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC10 /* Playback/NovaBridge.h */, CCCCCCCCCCCCCCCCCCCCCC20 /* Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC30 /* FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC40 /* AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD00 /* Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD10 /* PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE00 /* NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE10 /* NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE20 /* AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE50 /* TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE60 /* TimeNavigator.swift */, EEEEEEEEEEEEEEEEEEEEEE40 /* Subtitles.swift */, EEEEEEEEEEEEEEEEEEEEEE30 /* NetworkInfo.plist */, );
 			path = NovaPlayer;
 			sourceTree = "<group>";
 		};
@@ -220,7 +222,7 @@
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "将你选择的视频截图保存到相册。";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -240,7 +242,7 @@
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "将你选择的视频截图保存到相册。";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -260,7 +262,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA22 /* NovaPlayer Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB21 /* Build ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB11 /* Build LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB01 /* Build MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC01 /* Build Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC21 /* Build Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC31 /* Build FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC41 /* Build AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD01 /* Build Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD11 /* Build PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE01 /* Build NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE11 /* Build NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE21 /* Build AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE51 /* Build TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE41 /* Build Subtitles.swift */, );
+			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB21 /* Build ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB11 /* Build LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB01 /* Build MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC01 /* Build Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC21 /* Build Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC31 /* Build FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC41 /* Build AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD01 /* Build Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD11 /* Build PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE01 /* Build NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE11 /* Build NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE21 /* Build AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE51 /* Build TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE61 /* Build TimeNavigator.swift */, EEEEEEEEEEEEEEEEEEEEEE41 /* Build Subtitles.swift */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AAAAAAAAAAAAAAAAAAAAAA23 /* NovaPlayer Frameworks */ = {
@@ -299,7 +301,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -314,7 +316,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";

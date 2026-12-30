@@ -118,7 +118,7 @@ struct LoopRange: Equatable {
 
     @discardableResult
     mutating func markEnd(_ time: Double) -> Bool {
-        guard let a, time - a >= 1 else { return false }
+        guard let a, time.isFinite, time >= a + 1 else { return false }
         b = time
         enabled = true
         return true

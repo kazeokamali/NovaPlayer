@@ -328,12 +328,15 @@ private struct SavedMarksView: View {
                     Button { model.openMark(entry) } label: {
                         HStack(spacing: 12) {
                             VStack(spacing: 6) {
-                                Image(systemName: "bookmark.fill")
+                                Image(systemName: entry.mark.endTime == nil ? "bookmark.fill" : "repeat")
                                 Text(PlaybackState.clock(entry.mark.time)).font(.caption.monospacedDigit())
                             }.frame(minWidth: 66, minHeight: 60).foregroundStyle(.mint)
                                 .background(.mint.opacity(0.11), in: .rect(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.mark.name).font(.subheadline.bold()).lineLimit(2)
+                                if entry.mark.endTime != nil {
+                                    Text(entry.mark.timeLabel).font(.caption2.monospacedDigit()).foregroundStyle(.mint)
+                                }
                                 Text(entry.movie.name).font(.caption).lineLimit(1).truncationMode(.middle)
                                 Text(model.library.location(for: entry.movie))
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

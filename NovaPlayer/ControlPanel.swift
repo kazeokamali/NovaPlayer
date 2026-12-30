@@ -123,6 +123,8 @@ struct ControlPanel: View {
             SleepMenu(model: model).disabled(!ready)
             row("网络播放", "globe", "直链与 WebDAV") { page = nil; model.showNetwork() }
             row("播放列表", PanelPage.playlist.icon, "\(model.playlist.items.count) 部") { page = .playlist }
+            row("时间定位", "clock", "跳转与循环片段") { page = nil; model.showNavigator() }
+                .disabled(!model.canNavigate)
             row("章节与书签", PanelPage.points.icon, "\(model.marks.count) 个书签") { page = .points }
             row("打开视频", "folder") { page = nil; choose(.video) }
             row("视频截图", "camera", "原尺寸 PNG") { page = nil; model.capture() }
@@ -240,6 +242,15 @@ struct ControlPanel: View {
     @ViewBuilder private var playback: some View {
         SleepMenu(model: model).disabled(!ready)
         Divider()
+        row("时间定位", "clock", "跳转与循环片段") { page = nil; model.showNavigator() }
+            .disabled(!model.canNavigate)
+        HStack {
+            Text("快进与后退")
+            Spacer()
+            Picker("步长", selection: Binding(get: { model.skipSeconds }, set: model.setSkipSeconds)) {
+                ForEach(PlayerModel.skipOptions, id: \.self) { seconds in Text("\(seconds) 秒").tag(seconds) }
+            }.labelsHidden().tint(.mint)
+        }
         LoopView(model: model).disabled(!state.canSeek)
         Text("播放速度").font(.subheadline)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) {

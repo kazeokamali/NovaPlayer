@@ -22,6 +22,19 @@ struct VideoMark: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     let time: Double
+    var endTime: Double?
+
+    var timeLabel: String {
+        let start = Timecode.format(time)
+        guard let endTime else { return start }
+        return start + " – " + Timecode.format(endTime)
+    }
+
+    func isValid(duration: Double) -> Bool {
+        guard duration.isFinite, time.isFinite, time >= 0, time < duration else { return false }
+        guard let endTime else { return true }
+        return endTime.isFinite && endTime <= duration && endTime >= time + 1
+    }
 }
 
 enum PlayOrder: String, Codable, CaseIterable {

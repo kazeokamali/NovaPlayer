@@ -41,6 +41,7 @@ final class VLCEngine: PlaybackEngine {
         state.elapsed = max(0, Double(p.time.intValue) / 1000)
         state.duration = max(0, Double(p.media?.length.intValue ?? 0) / 1000)
         state.canSeek = p.isSeekable && state.duration > 0
+        if p.hasVideoOut { state.videoSize = p.videoSize }
         // VLCKit also reports temporary buffering / ES-added states while playing.
         if p.isPlaying || state.elapsed > 0 { started = true }
         switch p.state {

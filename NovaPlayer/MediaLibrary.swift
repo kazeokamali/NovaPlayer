@@ -57,6 +57,7 @@ struct MediaLibrary: Codable {
     var playlist: Playlist?
     var otherPlaylists: [Playlist]?
     var networkFavorites: [NetworkFavorite]?
+    var skipSeconds: Int?
 
     var currentList: Playlist { playlist ?? Playlist() }
 
