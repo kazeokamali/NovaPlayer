@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.10.0 构建 17 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V1.0.0 构建 20 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.10.0-17\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.0.0-20\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -38,6 +38,19 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.10.0-17\NovaPlayer-unsigned.i
 ## 五、用一分钟验收
 
 使用与原版相同的账户和应用标识覆盖安装，无需卸载。先调低音量。测试片约 12 秒，播完后可重播。
+
+1. 轻点首页右上角的齿轮，在「关于」确认版本为 1.0.0，返回查看旧版播放记录、文件夹和书签。
+2. 从首页选「播放测试片 → MKV」。播放几秒，确认控件自动隐藏。轻点画面即可唤出。点右上角的调节按钮 →「播放 → 暂停逐帧查看」，再点几次「下一帧」。
+3. 关闭影片，点最近记录右侧的「… → 收藏影片」，再点搜索栏旁的「全部 → 收藏」。检查刚才的影片是否出现。切回「全部」恢复原列表。
+4. 打开 iPhone 的「文件」，长按一个已下载的 MP4 或 MKV，点「分享 → 更多 → NovaPlayer」。若系统没有列出此应用，直接在 NovaPlayer 首页选择「打开视频」。
+
+### 测试电脑传片、音轨与后台听音频
+
+- 可以把视频和字幕复制到「文件 → 我的 iPhone → NovaPlayer」，然后在播放器「位置 → 本机视频」中查看。通过 USB 传片时，在电脑支持文件共享的 iTunes 中选中 iPhone，点「文件共享 → NovaPlayer → 添加文件」。完成传输后重新进入本机视频目录。请另外保留重要文件，卸载应用会一并删除应用内的文档。
+- 在普通播放页，点波形按钮 →「加载外挂音轨」，选择本机 WAV、MP3 或 M4A，点播放。再点波形按钮，试着在新音轨和原声间切换。外挂音轨在关闭影片后释放。
+- 选择一部较长的有声 MKV，点「控制窗口 → 播放 → 锁屏与后台继续听」。正常播放后锁屏 30 秒，测试暂停、继续，再回到应用检查画面。若在锁屏暂停，回到前台后点“继续播放并恢复画面”。若不想显示本地片名或锁屏继续出声，请关闭该选项。画中画和普通播放的后台开关相互独立。
+
+### 测试媒体信息
 
 1. 从首页选「播放测试片 → MKV」，轻点顶部片名或右上角「… → 媒体信息」。确认「概览」中显示 640 × 360、约 24 fps。需要慢慢看时可点面板顶部的暂停按钮。
 2. 切到「轨道」，查看两条音轨和两条内嵌字幕。恢复播放后切到「统计」，观察已显示帧数。
@@ -71,7 +84,7 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.10.0-17\NovaPlayer-unsigned.i
 1. 在首页选「播放测试片 → MP4」。播放后点右上角「… → 画中画与后台」，轻点画面，点系统控制条上的画中画按钮。切到其他应用，确认小窗继续播放。
 2. 点小窗里的还原按钮回到系统播放器。保持「后台音频」开启，重新播放并锁屏，确认仍有声音。关闭「后台音频」后，不开小窗再锁屏，确认暂停。
 3. 点「返回播放器」。到首页「播放列表」加入两部测试片，选顺序连播。播放第一部，点「… → 定时停止 → 播完本片停止」，确认不会自动播放第二部。
-4. 测试分钟倒计时可换用一部 5 分钟以上的影片。点「… → 定时停止 → 5 分钟」，再点剩余时间可修改或取消。若要测试锁屏到点暂停，请用兼容的 MP4 并进入「画中画与后台」。
+4. 测试分钟倒计时可换用一部 5 分钟以上的影片。点「… → 定时停止 → 5 分钟」，再点剩余时间可修改或取消。测试锁屏到点暂停时，可开启普通播放的后台听音频，或使用兼容的 MP4 进入「画中画与后台」。
 
 MKV 和 RTSP 不支持这个系统播放模式，普通播放时仍可定时停止。系统播放器不显示 VLC 外挂字幕。测试实际后台收听时，建议选用已下载到手机的普通 MP4。
 
@@ -139,4 +152,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.10.0-17/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.0.0-20/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
