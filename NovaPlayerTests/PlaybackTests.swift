@@ -12,6 +12,35 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(Track.list(ids: [9], names: []).first?.name, "轨道 9")
     }
 
+    func testLockStartsClearAndOnlyRevealsOnTap() {
+        var lock = ControlLock.hidden
+        lock.hide()
+        XCTAssertEqual(lock, .hidden)
+        lock.tapVideo()
+        XCTAssertEqual(lock, .revealed)
+        lock.hide()
+        XCTAssertEqual(lock, .hidden)
+        lock.tapVideo()
+        lock.tapVideo()
+        XCTAssertEqual(lock, .hidden)
+        lock = .unlocked
+        lock.hide()
+        lock.tapVideo()
+        XCTAssertEqual(lock, .unlocked)
+    }
+
+    func testScrubHitMappingClampsAndPreservesThumbOffset() {
+        let track = TimelineScale(width: 220, duration: 100)
+        XCTAssertEqual(track.x(at: 0), 10)
+        XCTAssertEqual(track.x(at: 100), 210)
+        XCTAssertEqual(track.time(at: 110, startingAt: 110, position: 0), 50)
+        XCTAssertEqual(track.time(at: 119, startingAt: 119, position: 50), 50)
+        XCTAssertEqual(track.time(at: 139, startingAt: 119, position: 50), 60)
+        XCTAssertEqual(track.time(at: -100, startingAt: 110, position: 50), 0)
+        XCTAssertEqual(track.time(at: 500, startingAt: 110, position: 50), 100)
+        XCTAssertEqual(TimelineScale(width: 0, duration: 0).time(at: 1, startingAt: 2, position: 3), 0)
+    }
+
     func testTimeAndDelay() {
         XCTAssertEqual(PlaybackState.clock(-1), "00:00")
         XCTAssertEqual(PlaybackState.clock(62.9), "01:02")
@@ -89,6 +118,44 @@ final class PlaybackTests: XCTestCase {
         try await waitFor(engine) {
             $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty && $0.delayMS == 0 && $0.chapters.isEmpty
         }
+    }
+
+    @MainActor
+    func testActualMKVCanRewindAfterEndAndScrubWhilePaused() async throws {
+        let engine = VLCEngine()
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = PlayerModel(engine: engine, storage: store)
+        defer {
+            model.close()
+            engine.surface.removeFromSuperview()
+            try? FileManager.default.removeItem(at: store)
+        }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")), as: .video)
+        try await waitFor(engine) { $0.phase == .playing && $0.elapsed > 0.2 && $0.canSeek }
+        model.refresh()
+        model.seek(10.5)
+        try await waitFor(engine) { _ in model.refresh(); return model.state.phase == .ended }
+        XCTAssertTrue(model.canNavigate)
+        XCTAssertEqual(model.timelinePosition, 12, accuracy: 0.15)
+        model.setSkipSeconds(5)
+        model.skip(forward: false)
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && state.elapsed > 6.6 && state.elapsed < 9 && model.canNavigate
+        }
+        model.pause()
+        try await waitFor(engine) { $0.phase == .paused }
+        model.refresh()
+        XCTAssertTrue(model.beginScrub())
+        model.finishScrub(at: 3)
+        XCTAssertEqual(model.timelinePosition, 3)
+        XCTAssertEqual(engine.snapshot().phase, .paused)
+        model.toggle()
+        try await waitFor(engine) { $0.phase == .playing && $0.elapsed > 2.7 && $0.elapsed < 5 }
     }
 
     @MainActor
@@ -419,6 +486,111 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(fresh.library.defaults?.audioDelay, 0)
         XCTAssertEqual(fresh.library.defaults?.equalizer, expected.equalizer)
         fresh.close()
+    }
+
+    @MainActor
+    func testScrubFreezesTimelineAndReleasesOnceWithoutSnapBack() throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("rail.json"))
+        defer { model.close() }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")), as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 3, duration: 12, canSeek: true)
+        model.refresh()
+        XCTAssertTrue(model.beginScrub())
+        XCTAssertFalse(model.beginScrub())
+        XCTAssertEqual(engine.state.phase, .paused)
+        engine.state.elapsed = 3.2
+        model.refresh()
+        XCTAssertEqual(model.timelinePosition, 3)
+        XCTAssertNil(engine.target)
+        model.finishScrub(at: 8)
+        XCTAssertEqual(engine.state.phase, .playing)
+        XCTAssertEqual(engine.target, 8)
+        model.finishScrub(at: 11)
+        model.refresh()
+        XCTAssertEqual(engine.target, 8)
+        XCTAssertEqual(model.timelinePosition, 8)
+        engine.state.elapsed = 8.2
+        model.refresh()
+        XCTAssertEqual(model.timelinePosition, 8.2)
+        engine.state.phase = .paused
+        model.refresh()
+        XCTAssertTrue(model.beginScrub())
+        model.finishScrub(at: 4)
+        XCTAssertEqual(engine.state.phase, .paused)
+        XCTAssertEqual(engine.target, 4)
+    }
+
+    @MainActor
+    func testStoppedDecoderRestartsAtUserSelectionAndRetainsTimeline() throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("tail.json"))
+        defer { model.close() }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4")), as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 11.9, duration: 12, canSeek: true,
+                                     videoSize: CGSize(width: 640, height: 360))
+        model.refresh()
+        engine.state = PlaybackState(phase: .ended)
+        model.refresh()
+        model.refresh()
+        XCTAssertTrue(model.canNavigate)
+        XCTAssertEqual(model.timelineDuration, 12)
+        XCTAssertEqual(model.timelinePosition, 12)
+        XCTAssertEqual(model.state.videoSize.width, 640)
+        XCTAssertTrue(model.library.movies.first?.finished == true)
+        model.skip(forward: true)
+        XCTAssertEqual(model.state.phase, .ended)
+        XCTAssertTrue(model.beginScrub())
+        model.finishScrub(at: 4.25)
+        XCTAssertEqual(model.state.phase, .loading)
+        XCTAssertEqual(model.timelinePosition, 4.25)
+        XCTAssertEqual(model.timelineDuration, 12)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        model.refresh()
+        XCTAssertEqual(engine.target, 4.25)
+        engine.state.elapsed = 4.4
+        model.refresh()
+        model.checkpoint()
+        XCTAssertEqual(model.library.movies.first?.finished, false)
+        XCTAssertEqual(model.library.movies.first?.elapsed, 4.4)
+        model.close()
+        model.openStream(try NetworkMedia("rtsp://example.org/live"))
+        engine.state = PlaybackState(phase: .ended)
+        model.refresh()
+        XCTAssertFalse(model.canScrub)
+        XCTAssertEqual(model.timelineDuration, 0)
+    }
+
+    @MainActor
+    func testScrubCancellationAndLastFrameRaceDoNotAdvance() throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("race.json"))
+        defer { model.close() }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")), as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 11.7, duration: 12, canSeek: true)
+        model.refresh()
+        model.includeCurrent()
+        model.setOrder(.repeatOne)
+        XCTAssertTrue(model.beginScrub())
+        model.finishScrub(at: nil)
+        XCTAssertNil(engine.target)
+        XCTAssertEqual(engine.state.phase, .playing)
+        XCTAssertTrue(model.beginScrub())
+        model.setForeground(false)
+        model.finishScrub(at: 5)
+        XCTAssertNil(engine.target)
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.setForeground(true)
+        engine.play()
+        model.refresh()
+        XCTAssertTrue(model.beginScrub())
+        engine.state = PlaybackState(phase: .ended)
+        model.refresh()
+        XCTAssertEqual(model.state.phase, .playing)
+        model.finishScrub(at: 6)
+        XCTAssertEqual(model.timelinePosition, 6)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.state.phase, .loading)
     }
 
     @MainActor

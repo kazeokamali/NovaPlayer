@@ -84,6 +84,11 @@ final class PlayerModel: ObservableObject {
     private var video: OpenFile?
     private var current: Movie?
     private var pendingSeek: Double?
+    private var seekableDuration = 0.0
+    private var lastVideoSize: CGSize = .zero
+    private var scrubWasPlaying: Bool?
+    @Published private var scrubTarget: Double?
+    private var scrubDeadline: ContinuousClock.Instant?
     private var pendingSegment: VideoMark?
     @Published var showingNavigator = false
     private var resumeAfterNavigator: String?
@@ -186,7 +191,7 @@ final class PlayerModel: ObservableObject {
         if ended && sleepPlan == .endOfItem { setSleepPlan(nil) }
         let changed = (state.phase == .ended) != ended
         guard force || changed || (Date().timeIntervalSince(lastSave) >= 5 && state.elapsed != elapsed) else { return }
-        state.elapsed = elapsed
+        state.elapsed = ended && state.duration > 0 ? state.duration : elapsed
         state.phase = ended ? .ended : .paused
         checkpoint()
     }
@@ -227,6 +232,7 @@ final class PlayerModel: ObservableObject {
         returnAfterNetwork = nil
         resumeAfterTranscript = nil
         resumeAfterNavigator = nil
+        scrubWasPlaying = nil
         if busy { openGeneration += 1; busy = false }
         if let systemSession {
             systemSession.pause()
@@ -450,6 +456,7 @@ final class PlayerModel: ObservableObject {
         foreground = value
         if !value {
             resumeAfterNavigator = nil
+            scrubWasPlaying = nil
             openGeneration += 1
             busy = false
             if let systemSession {
@@ -471,16 +478,58 @@ final class PlayerModel: ObservableObject {
         save()
     }
 
-    func skip(forward: Bool) {
-        guard state.canSeek else { return }
-        let delta = Double(skipSeconds) * (forward ? 1 : -1)
-        seek(min(state.duration, max(0, state.elapsed + delta)))
+    var timelineDuration: Double { state.duration > 0 ? state.duration : seekableDuration }
+    var timelinePosition: Double {
+        if state.phase == .ended { return timelineDuration }
+        return scrubTarget ?? pendingSeek ?? state.elapsed
     }
 
-    var canNavigate: Bool {
-        state.canSeek && pendingSeek == nil && systemSession == nil &&
-            (state.phase == .playing || state.phase == .paused)
+    var canScrub: Bool {
+        guard systemSession == nil, !busy, timelineDuration > 0 else { return false }
+        switch state.phase {
+        case .ended: return seekableDuration > 0 || !isNetwork
+        case .playing, .paused: return state.canSeek
+        default: return false
+        }
     }
+
+    // Pause the decoder while the finger is down. Keep the displayed timeline
+    // stable even if the decoder is about to finish or sends a late pause event.
+    func beginScrub() -> Bool {
+        guard canScrub, scrubWasPlaying == nil, foreground else { return false }
+        scrubWasPlaying = state.phase == .playing
+        if scrubWasPlaying == true { engine.pause() }
+        return true
+    }
+
+    func finishScrub(at time: Double?) {
+        guard let resume = scrubWasPlaying else { return }
+        scrubWasPlaying = nil
+        guard foreground, video != nil else { return }
+        if let time, time.isFinite {
+            // VLC can end between touch-down and receiving pause. In that
+            // case seeking the stopped decoder would have no effect.
+            if state.phase != .ended, engine.snapshot().phase == .ended {
+                refresh(allowAdvance: false)
+            }
+            let target = min(timelineDuration, max(0, time))
+            if state.phase == .ended && target >= timelineDuration { return }
+            seek(target)
+            if state.phase == .loading { return }
+            scrubTarget = target
+            scrubDeadline = .now.advanced(by: .milliseconds(1500))
+        }
+        if resume && state.phase != .ended { engine.play() }
+    }
+
+    func skip(forward: Bool) {
+        guard canScrub, !(forward && state.phase == .ended) else { return }
+        let delta = Double(skipSeconds) * (forward ? 1 : -1)
+        let base = state.phase == .ended ? timelineDuration : (scrubTarget ?? state.elapsed)
+        seek(min(timelineDuration, max(0, base + delta)))
+    }
+
+    var canNavigate: Bool { canScrub && pendingSeek == nil && scrubWasPlaying == nil }
 
     func showNavigator() {
         guard canNavigate else { return }
@@ -496,7 +545,7 @@ final class PlayerModel: ObservableObject {
     }
 
     func preview(at time: Double) async -> Data? {
-        guard let video, video.url.isFileURL, state.canSeek, time.isFinite, time >= 0,
+        guard let video, video.url.isFileURL, canScrub, time.isFinite, time >= 0,
               time < state.duration, !Task.isCancelled else { return nil }
         let data = await SeekPreview.shared.image(file: video, size: state.videoSize, time: time)
         guard !Task.isCancelled, self.video === video else { return nil }
@@ -510,7 +559,7 @@ final class PlayerModel: ObservableObject {
     func storeMark(at time: Double, end: Double? = nil, name: String = "") -> String? {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var mark = VideoMark(name: clean, time: time, endTime: end)
-        guard current != nil, state.canSeek, mark.isValid(duration: state.duration) else {
+        guard current != nil, canScrub, mark.isValid(duration: state.duration) else {
             return "请选择片内时间，循环片段至少需要 1 秒。"
         }
         let duplicate = marks.contains { previous in
@@ -753,7 +802,9 @@ final class PlayerModel: ObservableObject {
     private func restart(at position: Double) {
         guard let video else { return }
         endedInSystem = false
-        pendingSeek = position > 0.1 ? position : nil
+        scrubTarget = nil
+        scrubWasPlaying = nil
+        pendingSeek = position > 0 ? position : nil
         pendingSegment = nil
         seekRequestedAt = nil
         pauseAfterSeek = false
@@ -834,12 +885,31 @@ final class PlayerModel: ObservableObject {
     }
 
     func refresh(allowAdvance: Bool = true) {
-        guard video != nil, !endedInSystem else { return }
+        guard video != nil, !endedInSystem, scrubWasPlaying == nil else { return }
         if let systemSession {
             recordSystemProgress(systemSession)
             return
         }
-        let next = engine.snapshot()
+        var next = engine.snapshot()
+        if next.canSeek && next.duration > 0 { seekableDuration = next.duration }
+        if next.videoSize != .zero { lastVideoSize = next.videoSize }
+        if next.phase == .ended {
+            // VLC may clear duration, position and seekability on teardown.
+            // Preserve the last usable timeline until this video is closed.
+            if next.duration <= 0 { next.duration = max(state.duration, seekableDuration) }
+            if next.duration > 0 { next.elapsed = next.duration }
+            if next.videoSize == .zero { next.videoSize = lastVideoSize }
+            if next.chapters.isEmpty { next.chapters = state.chapters }
+            if next.subtitles.isEmpty {
+                next.subtitles = state.subtitles
+                next.subtitleID = state.subtitleID
+            }
+        }
+        if let target = scrubTarget, let deadline = scrubDeadline,
+           abs(next.elapsed - target) < 0.45 || .now >= deadline || next.phase == .ended || next.phase == .failed {
+            scrubTarget = nil
+            scrubDeadline = nil
+        }
         let changed = state.phase != next.phase
         if next != state { state = next }
         if allowAdvance && foreground && repeatIfNeeded(next) { return }
@@ -1021,7 +1091,15 @@ final class PlayerModel: ObservableObject {
     }
 
     func seek(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        scrubTarget = nil
+        scrubDeadline = nil
         if loop.enabled, let a = loop.a, let b = loop.b, seconds < a || seconds >= b { setLoop(false) }
+        if state.phase == .ended {
+            guard canScrub, seconds < timelineDuration else { return }
+            restart(at: max(0, seconds))
+            return
+        }
         pendingSeek = nil
         pendingSegment = nil
         seekRequestedAt = nil
@@ -1050,6 +1128,7 @@ final class PlayerModel: ObservableObject {
         busy = false
         guard video != nil else { return }
         setSleepPlan(nil)
+        scrubWasPlaying = nil
         if let systemSession {
             recordSystemProgress(systemSession, force: true)
             systemSession.stop()
@@ -1059,6 +1138,10 @@ final class PlayerModel: ObservableObject {
         checkpoint()
         engine.close()
         video = nil
+        seekableDuration = 0
+        lastVideoSize = .zero
+        scrubTarget = nil
+        scrubDeadline = nil
         endedInSystem = false
         current = nil
         playingList = false

@@ -9,10 +9,8 @@ struct PlayerView: View {
     @State private var showControls = true
     @State private var panel: PanelPage?
     @State private var remember = false
-    @State private var locked = false
-    @State private var unlockVisible = false
-    @State private var unlockTimer: Task<Void, Never>?
-    @State private var scrub: Double?
+    @State private var controlLock = ControlLock.unlocked
+    private var locked: Bool { controlLock != .unlocked }
 
     private var state: PlaybackState { model.state }
     private var active: Bool { state.phase != .idle }
@@ -32,14 +30,20 @@ struct PlayerView: View {
             }
             .ignoresSafeArea().contentShape(Rectangle())
             .onTapGesture {
-                if locked { revealUnlock() }
-                else { withAnimation { showControls.toggle() } }
+                if !locked { withAnimation { showControls.toggle() } }
             }
             if !active {
                 LibraryView(model: model, choose: choose)
             } else {
                 if locked {
-                    if unlockVisible { unlockButton }
+                    Color.clear.ignoresSafeArea().contentShape(Rectangle())
+                        .onTapGesture { controlLock.tapVideo() }
+                        .accessibilityElement()
+                        .accessibilityLabel("播放控件已锁定")
+                        .accessibilityHint("轻点两下解除锁定")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { unlock() }
+                    if controlLock == .revealed { unlockButton }
                 } else if panel == nil && (showControls || state.phase != .playing) {
                     controls
                 }
@@ -65,10 +69,14 @@ struct PlayerView: View {
             }
             if let request = model.pending { resumeCard(request.movie) }
         }
+        .task(id: controlLock) {
+            guard controlLock == .revealed else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            if !Task.isCancelled { controlLock.hide() }
+        }
         .onChange(of: active) { _, _ in
-            locked = false
+            controlLock = .unlocked
             showControls = true
-            scrub = nil
             panel = nil
         }
         .sheet(isPresented: $model.showingNavigator, onDismiss: model.endNavigation) {
@@ -94,7 +102,7 @@ struct PlayerView: View {
             if phase == .failed || phase == .ended || phase == .paused { unlock() }
         }
         .onChange(of: model.currentKey) { _, _ in
-            scrub = nil
+            unlock()
             panel = nil
         }
         .task(id: active) {
@@ -110,7 +118,6 @@ struct PlayerView: View {
             UIApplication.shared.isIdleTimerDisabled = phase == .active && state.phase == .playing
         }
         .onDisappear {
-            unlockTimer?.cancel()
             UIApplication.shared.isIdleTimerDisabled = false
             model.close()
         }
@@ -121,7 +128,6 @@ struct PlayerView: View {
             case .success(let urls):
                 if kind == .enqueue { model.enqueueFiles(urls); return }
                 guard let url = urls.first else { return }
-                scrub = nil
                 showControls = true
                 model.open(url, as: kind)
             case .failure(let error):
@@ -141,29 +147,21 @@ struct PlayerView: View {
         )) { Button("好", role: .cancel) {} } message: { Text(model.message ?? "") }
     }
 
-    private func revealUnlock() {
-        unlockTimer?.cancel()
-        unlockVisible = true
-        unlockTimer = Task {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { unlockVisible = false }
-        }
-    }
-
     private func unlock() {
         guard locked else { return }
-        locked = false
-        unlockTimer?.cancel()
-        unlockVisible = false
+        controlLock = .unlocked
         showControls = true
     }
 
     private var unlockButton: some View {
         Button(action: unlock) {
-            Label("解除锁定", systemImage: "lock.open.fill")
-                .font(.subheadline.bold()).padding(.horizontal, 18).frame(height: 48)
-                .background(.regularMaterial, in: .capsule)
-        }.foregroundStyle(.white)
+            Image(systemName: "lock.fill")
+                .font(.title3.weight(.semibold)).frame(width: 48, height: 48)
+                .background(.black.opacity(0.65), in: .circle)
+                .overlay(Circle().stroke(.white.opacity(0.35)))
+        }.foregroundStyle(.white).accessibilityLabel("解除锁定")
+            .padding(.trailing, 18)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private func choose(_ type: ImportKind) {
@@ -206,12 +204,11 @@ struct PlayerView: View {
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
-                Button { scrub = nil; model.close() } label: { icon("xmark", "关闭视频") }
+                Button { model.close() } label: { icon("xmark", "关闭视频") }
                 Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button {
-                    locked = true
-                    revealUnlock()
+                    controlLock = .hidden
                 } label: { icon("lock.open", "锁定播放控件") }
                     .disabled(state.phase != .playing)
                 if model.isNetwork {
@@ -240,29 +237,9 @@ struct PlayerView: View {
                         .font(.caption.bold()).foregroundStyle(.mint).padding(6)
                         .background(.black.opacity(0.65), in: .capsule)
                 }
-                HStack {
-                    Button { model.showNavigator() } label: {
-                        Text(PlaybackState.clock(scrub ?? state.elapsed)).frame(minHeight: 36)
-                    }.disabled(!model.canNavigate).accessibilityLabel("时间定位，当前 " + PlaybackState.clock(state.elapsed))
-                    Slider(value: Binding(
-                        get: { min(scrub ?? state.elapsed, max(1, state.duration)) },
-                        set: { scrub = $0 }
-                    ), in: 0...max(1, state.duration)) { editing in
-                        if !editing, let position = scrub {
-                            model.seek(position)
-                            scrub = nil
-                        }
-                    }
-                    .disabled(!state.canSeek).accessibilityLabel("播放位置")
-                    .overlay(alignment: .top) {
-                        if let scrub, !model.isNetwork {
-                            TimePreview(model: model, time: min(scrub, max(0, state.duration - 0.05)))
-                                .frame(width: 160, height: 90).offset(y: -94)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    Text(model.isNetwork && state.duration <= 0 ? "网络流" : PlaybackState.clock(state.duration))
-                }.font(.caption.monospacedDigit())
+                PlaybackTimeline(model: model)
+                    .id(model.currentKey)
+                    .zIndex(1)
                 HStack(spacing: 0) {
                     Button { model.toggle() } label: {
                         switch state.phase {
@@ -273,10 +250,10 @@ struct PlayerView: View {
                     }.disabled(state.phase == .loading)
                     Button { model.skip(forward: false) } label: {
                         icon("gobackward.\(model.skipSeconds)", "后退 \(model.skipSeconds) 秒")
-                    }.disabled(!state.canSeek)
+                    }.disabled(!model.canScrub)
                     Button { model.skip(forward: true) } label: {
                         icon("goforward.\(model.skipSeconds)", "前进 \(model.skipSeconds) 秒")
-                    }.disabled(!state.canSeek)
+                    }.disabled(!model.canScrub || state.phase == .ended)
                     Spacer(minLength: 0)
                     Button { panel = .playlist } label: { icon("list.bullet.rectangle", "播放列表") }
                     audioMenu
@@ -339,6 +316,155 @@ struct PlayerView: View {
         .disabled(state.phase != .playing && state.phase != .paused)
     }
 
+}
+
+enum ControlLock: Equatable {
+    case unlocked, hidden, revealed
+
+    mutating func tapVideo() {
+        switch self {
+        case .hidden: self = .revealed
+        case .revealed: self = .hidden
+        case .unlocked: break
+        }
+    }
+
+    mutating func hide() {
+        if self == .revealed { self = .hidden }
+    }
+}
+
+// Map both the visible thumb and touches to the same inset track. Grabbing
+// the edge of the thumb keeps its initial offset instead of jumping on contact.
+struct TimelineScale {
+    let width: CGFloat
+    let duration: Double
+    var inset: CGFloat { min(10, max(0, width / 2)) }
+    var length: CGFloat { max(0, width - 2 * inset) }
+
+    func x(at time: Double) -> CGFloat {
+        guard duration > 0 else { return inset }
+        return inset + CGFloat(min(1, max(0, time / duration))) * length
+    }
+
+    func time(at x: CGFloat, startingAt start: CGFloat, position: Double) -> Double {
+        guard length > 0, duration > 0 else { return 0 }
+        if x <= inset { return 0 }
+        if x >= width - inset { return duration }
+        let offset = start - self.x(at: position)
+        let adjusted = x - (abs(offset) <= 11 ? offset : 0)
+        return duration * Double(min(1, max(0, (adjusted - inset) / length)))
+    }
+}
+
+private struct PlaybackTimeline: View {
+    @ObservedObject var model: PlayerModel
+    @Environment(\.scenePhase) private var scenePhase
+    @GestureState private var touching = false
+    @State private var target: Double?
+    @State private var origin = 0.0
+
+    private var duration: Double { model.timelineDuration }
+    private var displayed: Double { target ?? model.timelinePosition }
+    private var durationLabel: String {
+        model.isNetwork && duration <= 0 ? "网络流" : PlaybackState.clock(duration)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.showNavigator() } label: {
+                // Reserve the widest timestamp so the track never shifts at 1:00:00.
+                Text(PlaybackState.clock(duration)).hidden()
+                    .overlay(alignment: .leading) { Text(PlaybackState.clock(displayed)).fixedSize() }
+                    .frame(minWidth: 44, minHeight: 44)
+            }.disabled(!model.canNavigate)
+                .accessibilityLabel("时间定位，当前 " + PlaybackState.clock(displayed))
+            GeometryReader { geo in
+                let scale = TimelineScale(width: geo.size.width, duration: duration)
+                let x = scale.x(at: displayed)
+                let height: CGFloat = target == nil ? 5 : 8
+                let knob: CGFloat = target == nil ? 15 : 22
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.32))
+                        .frame(width: scale.length, height: height).offset(x: scale.inset)
+                    Capsule().fill(.mint)
+                        .frame(width: max(0, x - scale.inset), height: height).offset(x: scale.inset)
+                    if model.canScrub {
+                        Circle().fill(.white).frame(width: knob, height: knob)
+                            .shadow(color: .black.opacity(0.32), radius: 3, y: 1).offset(x: x - knob / 2)
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+                .contentShape(Rectangle())
+                .gesture(drag(scale))
+                .overlay(alignment: .topLeading) {
+                    if let target {
+                        preview(at: target, x: x, width: geo.size.width)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .frame(height: 48)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("播放位置")
+            .accessibilityValue(PlaybackState.clock(displayed) + "，共 " + durationLabel)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: model.skip(forward: true)
+                case .decrement: model.skip(forward: false)
+                @unknown default: break
+                }
+            }
+            .disabled(!model.canScrub)
+            Text(durationLabel).fixedSize()
+        }
+        .font(.caption.monospacedDigit())
+        .onChange(of: touching) { _, down in
+            if !down && target != nil { cancel() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { target = nil }
+        }
+        .onDisappear { cancel() }
+    }
+
+    private func drag(_ scale: TimelineScale) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($touching) { _, down, _ in down = true }
+            .onChanged { value in
+                if target == nil {
+                    guard model.beginScrub() else { return }
+                    origin = model.timelinePosition
+                }
+                target = scale.time(at: value.location.x, startingAt: value.startLocation.x, position: origin)
+            }
+            .onEnded { value in
+                guard target != nil else { return }
+                let time = scale.time(at: value.location.x, startingAt: value.startLocation.x, position: origin)
+                target = nil
+                model.finishScrub(at: time)
+            }
+    }
+
+    private func cancel() {
+        guard target != nil else { return }
+        target = nil
+        model.finishScrub(at: nil)
+    }
+
+    @ViewBuilder private func preview(at target: Double, x: CGFloat, width: CGFloat) -> some View {
+        let w = min(164, max(80, width))
+        let left = min(max(0, x - w / 2), max(0, width - w))
+        if model.isNetwork {
+            Text(Timecode.format(target)).font(.caption.bold().monospacedDigit())
+                .frame(width: w, height: 34).background(.black.opacity(0.8), in: .capsule)
+                .offset(x: left, y: -36)
+        } else {
+            TimePreview(model: model, time: min(target, max(0, duration - 0.05)))
+                .frame(width: w, height: w * 9 / 16)
+                .offset(x: left, y: -w * 9 / 16 - 4)
+        }
+    }
 }
 
 private struct Surface: UIViewRepresentable {
