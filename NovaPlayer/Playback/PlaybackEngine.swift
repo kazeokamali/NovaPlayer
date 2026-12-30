@@ -67,7 +67,7 @@ protocol PlaybackEngine: AnyObject {
     func setEqualizer(_ settings: EqualizerSettings)
     func setFraming(_ framing: Framing)
     func setTextStyle(_ style: TextStyle) -> Bool
-    func capture(to url: URL) -> Bool
+    func capture(to url: URL, at seconds: Double) async -> Bool
 }
 
 extension PlaybackEngine {

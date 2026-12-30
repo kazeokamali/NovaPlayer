@@ -23,14 +23,92 @@ BOOL NovaSetTextStyle(id object, NSString *family, NSInteger divisor, NSInteger 
     return YES;
 }
 
-BOOL NovaCaptureFrame(id object, NSString *path) {
-    VLCMediaPlayer *player = object;
-    if (!player.hasVideoOut) return NO;
-    // A disappearing video output raises an Objective-C exception, not a Swift error.
-    @try {
-        [player saveVideoSnapshotAt:path withWidth:0 andHeight:0];
-        return YES;
-    } @catch (NSException *exception) {
+// The iOS framework exports libVLC's 3.x memory-output API, but does not
+// package the C headers. Keep this narrow declaration next to the adapter.
+#import <ImageIO/ImageIO.h>
+#import <CoreGraphics/CoreGraphics.h>
+typedef struct libvlc_media_player_t libvlc_media_player_t;
+typedef struct libvlc_media_t libvlc_media_t;
+extern libvlc_media_player_t *libvlc_media_player_new_from_media(libvlc_media_t *);
+extern void libvlc_video_set_format(libvlc_media_player_t *, const char *, unsigned, unsigned, unsigned);
+extern void libvlc_video_set_callbacks(libvlc_media_player_t *, void *(*)(void *, void **),
+                                       void (*)(void *, void *, void *const *), void (*)(void *, void *), void *);
+extern int libvlc_media_player_play(libvlc_media_player_t *);
+extern void libvlc_media_player_stop(libvlc_media_player_t *);
+extern void libvlc_media_player_release(libvlc_media_player_t *);
+
+@interface VLCMedia (NovaMediaDescriptor)
+@property (readonly) void *libVLCMediaDescriptor;
+@end
+
+typedef struct {
+    void *pixels;
+    size_t length;
+    void *first;
+    dispatch_semaphore_t ready;
+} NovaFrameBuffer;
+
+static void *NovaLock(void *opaque, void **planes) {
+    NovaFrameBuffer *frame = opaque;
+    planes[0] = frame->pixels;
+    return NULL;
+}
+
+static void NovaDisplay(void *opaque, void *picture) {
+    NovaFrameBuffer *frame = opaque;
+    if (frame->first) return;
+    frame->first = malloc(frame->length);
+    if (frame->first) memcpy(frame->first, frame->pixels, frame->length);
+    dispatch_semaphore_signal(frame->ready);
+}
+
+// Run on a worker thread. Opening a separate input also works with the main
+// player paused and avoids drawing controls or changing its position.
+BOOL NovaDecodeFrame(NSURL *source, NSTimeInterval seconds, NSInteger width, NSInteger height, NSURL *output) {
+    if (width < 1 || height < 1 || width > 8192 || height > 8192 ||
+        width * height > 16777216 || !isfinite(seconds) || seconds < 0) return NO;
+    VLCMedia *media = [[VLCMedia alloc] initWithURL:source];
+    if (![media respondsToSelector:@selector(libVLCMediaDescriptor)] || !media.libVLCMediaDescriptor) return NO;
+    [media addOption:@"no-audio"];
+    [media addOption:@"no-spu"];
+    [media addOption:@"no-sub-autodetect-file"];
+    [media addOption:@"avcodec-threads=1"];
+    [media addOption:@"codec=avcodec,none"];
+    [media addOption:[NSString stringWithFormat:@"start-time=%.6f", seconds]];
+    libvlc_media_player_t *decoder = libvlc_media_player_new_from_media(media.libVLCMediaDescriptor);
+    if (!decoder) return NO;
+
+    size_t stride = ((size_t)width * 4 + 31) & ~(size_t)31;
+    NovaFrameBuffer buffer = { .length = stride * height, .ready = dispatch_semaphore_create(0) };
+    if (posix_memalign(&buffer.pixels, 32, buffer.length) != 0) {
+        libvlc_media_player_release(decoder);
         return NO;
     }
+    libvlc_video_set_format(decoder, "RGBA", (unsigned)width, (unsigned)height, (unsigned)stride);
+    libvlc_video_set_callbacks(decoder, NovaLock, NULL, NovaDisplay, &buffer);
+    if (libvlc_media_player_play(decoder) == 0) {
+        dispatch_semaphore_wait(buffer.ready, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
+    }
+    libvlc_media_player_stop(decoder);
+    libvlc_media_player_release(decoder);
+    free(buffer.pixels);
+    if (!buffer.first) return NO;
+
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(buffer.first, width, height, 8, stride, space,
+                                                   kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(space);
+    CGImageRef image = context ? CGBitmapContextCreateImage(context) : NULL;
+    CGImageDestinationRef destination = CGImageDestinationCreateWithURL((__bridge CFURLRef)output,
+                                                                        CFSTR("public.png"), 1, NULL);
+    BOOL success = NO;
+    if (image && destination) {
+        CGImageDestinationAddImage(destination, image, NULL);
+        success = CGImageDestinationFinalize(destination);
+    }
+    if (destination) CFRelease(destination);
+    if (image) CGImageRelease(image);
+    if (context) CGContextRelease(context);
+    free(buffer.first);
+    return success;
 }

@@ -13,23 +13,15 @@ struct CapturedFrame: Identifiable {
         URL.temporaryDirectory.appendingPathComponent("NovaPlayer-\(UUID().uuidString).png")
     }
 
-    // VLCKit writes asynchronously. Never offer an incomplete PNG to Photos or ShareLink.
-    static func read(_ url: URL, time: Double) async -> CapturedFrame? {
-        for _ in 0..<60 {
-            if Task.isCancelled { break }
-            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-               CGImageSourceGetStatus(source) == .statusComplete,
-               CGImageSourceGetCount(source) == 1,
-               let attributes = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-               let width = attributes[kCGImagePropertyPixelWidth] as? Int,
-               let height = attributes[kCGImagePropertyPixelHeight] as? Int,
-               width > 0, height > 0 {
-                return CapturedFrame(url: url, time: time, width: width, height: height)
-            }
-            try? await Task.sleep(for: .milliseconds(80))
-        }
-        try? FileManager.default.removeItem(at: url)
-        return nil
+    static func read(_ url: URL, time: Double) -> CapturedFrame? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceGetCount(source) == 1,
+              let attributes = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = attributes[kCGImagePropertyPixelWidth] as? Int,
+              let height = attributes[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return nil }
+        return CapturedFrame(url: url, time: time, width: width, height: height)
     }
 
     func preview() async -> UIImage? {

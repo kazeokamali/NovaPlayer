@@ -335,20 +335,22 @@ final class PlayerModel: ObservableObject {
         guard !capturing, frame == nil, state.phase == .playing || state.phase == .paused else { return }
         let url = CapturedFrame.destination()
         let time = state.elapsed
-        guard engine.capture(to: url) else {
-            message = "当前还没有可截取的画面，请在视频显示后重试。"
-            return
-        }
+        guard let video else { return }
         capturing = true
-        captureTask = Task { [weak self] in
-            let result = await CapturedFrame.read(url, time: time)
+        captureTask = Task { [weak self, engine, video] in
+            defer { withExtendedLifetime(video) {} }
+            let ok = await engine.capture(to: url, at: time)
+            let result = ok ? CapturedFrame.read(url, time: time) : nil
             guard !Task.isCancelled, let self else {
                 try? FileManager.default.removeItem(at: url)
                 return
             }
             self.capturing = false
             if let result { self.frame = result }
-            else { self.message = "没有收到完整视频帧，请恢复播放后重试。" }
+            else {
+                try? FileManager.default.removeItem(at: url)
+                self.message = "无法解码该视频帧，请在画面显示后重试或更换时间点。"
+            }
         }
     }
 

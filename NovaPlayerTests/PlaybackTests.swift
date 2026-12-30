@@ -71,7 +71,8 @@ final class PlaybackTests: XCTestCase {
     func testVLCOriginalFrameAndAdjustments() async throws {
         let engine = VLCEngine()
         let destination = CapturedFrame.destination()
-        XCTAssertFalse(engine.capture(to: destination))
+        let idle = await engine.capture(to: destination, at: 0)
+        XCTAssertFalse(idle)
         let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
         engine.surface.frame = screen.bounds
@@ -91,12 +92,23 @@ final class PlaybackTests: XCTestCase {
         engine.setEqualizer(eq)
         engine.setEqualizer(EqualizerSettings())
         XCTAssertTrue(engine.setTextStyle(TextStyle(font: .song, ink: .yellow, bold: true)))
-        XCTAssertTrue(engine.capture(to: destination))
-        let image = await CapturedFrame.read(destination, time: engine.snapshot().elapsed)
+        engine.pause()
+        try await waitFor(engine) { $0.phase == .paused }
+        let time = engine.snapshot().elapsed
+        let success = await engine.capture(to: destination, at: time)
+        XCTAssertTrue(success)
+        let image = CapturedFrame.read(destination, time: time)
         let frame = try XCTUnwrap(image)
         XCTAssertEqual(frame.width, 640)
         XCTAssertEqual(frame.height, 360)
         XCTAssertNotNil(UIImage(contentsOfFile: frame.url.path))
+        let first = try Data(contentsOf: destination)
+        let later = await engine.capture(to: destination, at: 8)
+        XCTAssertTrue(later)
+        XCTAssertNotEqual(first, try Data(contentsOf: destination))
+        XCTAssertEqual(engine.snapshot().elapsed, time, accuracy: 0.35)
+        engine.play()
+        try await waitFor(engine) { $0.phase == .playing }
         engine.setFraming(Framing(aspect: .classic, crop: .square))
         engine.setFraming(Framing())
         engine.setAudioDelay(milliseconds: 200)
@@ -358,5 +370,5 @@ private final class TestEngine: PlaybackEngine {
     func setEqualizer(_ settings: EqualizerSettings) { eq = settings }
     func setFraming(_ framing: Framing) { self.framing = framing }
     func setTextStyle(_ style: TextStyle) -> Bool { text = style; return true }
-    func capture(to url: URL) -> Bool { false }
+    func capture(to url: URL, at seconds: Double) async -> Bool { false }
 }

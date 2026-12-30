@@ -111,8 +111,12 @@ final class VLCEngine: PlaybackEngine {
         return NovaSetTextStyle(player, style.font.family, style.divisor, style.ink.rgb, style.bold)
     }
 
-    func capture(to url: URL) -> Bool {
-        guard let player, player.hasVideoOut else { return false }
-        return NovaCaptureFrame(player, url.path)
+    func capture(to url: URL, at seconds: Double) async -> Bool {
+        guard let player, player.hasVideoOut, let source = player.media?.url else { return false }
+        let size = player.videoSize
+        guard size.width > 0, size.height > 0 else { return false }
+        return await Task.detached(priority: .userInitiated) {
+            NovaDecodeFrame(source, seconds, Int(size.width), Int(size.height), url)
+        }.value
     }
 }
