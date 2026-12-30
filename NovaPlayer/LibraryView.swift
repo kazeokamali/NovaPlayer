@@ -28,7 +28,9 @@ enum Cover {
 struct LibraryView: View {
     @ObservedObject var model: PlayerModel
     let choose: (ImportKind) -> Void
-    @State private var places = false
+    private enum Section { case recent, playlist, places }
+    @State private var section: Section = .recent
+    @State private var deleting: Movie?
     @State private var editing: Place?
     @State private var alias = ""
     @State private var filter: String?
@@ -60,18 +62,21 @@ struct LibraryView: View {
                     } else {
                         header
                         if let filter {
-                            Button { self.filter = nil; places = true } label: {
+                            Button { self.filter = nil; section = .places } label: {
                                 Label("位置  /  " + (filter as NSString).lastPathComponent, systemImage: "chevron.left")
                             }
                             Text("仅显示已打开的视频。要浏览其他文件，请添加这个文件夹。")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {
-                            Picker("资料库", selection: $places) {
-                                Text("最近播放").tag(false)
-                                Text("位置").tag(true)
+                            Picker("资料库", selection: $section) {
+                                Text("最近播放").tag(Section.recent)
+                                Text("播放列表").tag(Section.playlist)
+                                Text("位置").tag(Section.places)
                             }.pickerStyle(.segmented)
                         }
-                        if places && filter == nil { locations } else { recent }
+                        if filter != nil || section == .recent { recent }
+                        else if section == .places { locations }
+                        else { PlaylistView(model: model, addFiles: { choose(.enqueue) }) }
                     }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 16)
@@ -79,6 +84,12 @@ struct LibraryView: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
+        .confirmationDialog("移除记录和本片书签？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible, presenting: deleting) { movie in
+            Button("移除记录和书签", role: .destructive) { model.removeMovie(movie) }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("视频文件会保留。") }
         .alert("位置名称", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
                presenting: editing) { place in
             TextField("留空恢复原名", text: $alias)
@@ -146,13 +157,21 @@ struct LibraryView: View {
                     if let time = movie.resumeTime {
                         Button("从 \(PlaybackState.clock(time)) 继续") { model.reopen(movie, mode: .resume) }
                     }
+                    Button("加入播放列表", systemImage: "text.badge.plus") {
+                        model.enqueue(movie)
+                        filter = nil
+                        section = .playlist
+                    }
                     Button("从头开始") { model.reopen(movie, mode: .restart) }
                     if !movie.sample {
                         Button("查看所在位置", systemImage: "folder") { showLocation(movie) }
                         Button("重新定位文件", systemImage: "scope") { choose(.relocate(movie.id)) }
                     }
                     Divider()
-                    Button("移除播放记录", systemImage: "trash", role: .destructive) { model.removeMovie(movie) }
+                    Button("移除播放记录", systemImage: "trash", role: .destructive) {
+                        if movie.marks?.isEmpty == false { deleting = movie }
+                        else { model.removeMovie(movie) }
+                    }
                 } label: { more }.accessibilityLabel("管理 \(movie.name)")
             }
             Divider()
@@ -221,13 +240,22 @@ struct LibraryView: View {
     @ViewBuilder private func folderContents(_ listing: DirectoryListing) -> some View {
         HStack {
             Button {
-                if listing.components.isEmpty { model.directory = nil; places = true; filter = nil }
+                if listing.components.isEmpty { model.directory = nil; section = .places; filter = nil }
                 else { model.browse(listing.place, components: Array(listing.components.dropLast()), grant: listing.root) }
             } label: { Label("返回", systemImage: "chevron.left") }
             Spacer()
             Button("资料库") { model.directory = nil; filter = nil }
         }.frame(minHeight: 44)
         Text(([listing.place.name] + listing.components).joined(separator: " › ")).font(.title3.bold())
+        if listing.entries.contains(where: { !$0.directory }) {
+            Button {
+                section = .playlist
+                filter = nil
+                model.enqueueDirectory()
+            } label: {
+                Label("本层视频加入播放列表", systemImage: "text.badge.plus").font(.subheadline)
+            }.buttonStyle(.bordered)
+        }
         if listing.entries.isEmpty {
             ContentUnavailableView("没有可播放的视频", systemImage: "film")
         }
@@ -268,7 +296,12 @@ private struct MovieRow: View {
             .task(id: movie.id) { image = UIImage(contentsOfFile: Cover.url(movie.id).path) }
             VStack(alignment: .leading, spacing: 5) {
                 Text(movie.name).font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
-                Text(location).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(location).lineLimit(1).truncationMode(.middle)
+                    if let marks = movie.marks, !marks.isEmpty {
+                        Label("\(marks.count)", systemImage: "bookmark.fill").foregroundStyle(.mint).fixedSize()
+                    }
+                }.font(.caption).foregroundStyle(.secondary)
                 ProgressView(value: min(1, movie.elapsed / max(1, movie.duration)))
                 HStack {
                     Text(movie.finished ? "已看完" : "\(PlaybackState.clock(movie.elapsed)) / \(PlaybackState.clock(movie.duration))")

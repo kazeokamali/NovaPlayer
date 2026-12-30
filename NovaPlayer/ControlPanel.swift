@@ -7,6 +7,8 @@ enum PanelPage: String, CaseIterable {
     case subtitle = "字幕"
     case playback = "播放"
     case info = "媒体信息"
+    case playlist = "播放列表"
+    case points = "章节与书签"
 
     var icon: String {
         switch self {
@@ -16,6 +18,8 @@ enum PanelPage: String, CaseIterable {
         case .subtitle: "captions.bubble"
         case .playback: "play.circle"
         case .info: "info.circle"
+        case .playlist: "list.bullet.rectangle"
+        case .points: "bookmark"
         }
     }
 }
@@ -52,6 +56,10 @@ struct ControlPanel: View {
                             case .video: video
                             case .subtitle: subtitles
                             case .playback: playback
+                            case .playlist:
+                                PlaylistView(model: model, addFiles: { page = nil; choose(.enqueue) },
+                                             selected: { page = nil })
+                            case .points: NavigationPointsView(model: model) { page = nil }
                             case .info: info
                             case nil: EmptyView()
                             }
@@ -73,7 +81,7 @@ struct ControlPanel: View {
             if page != .main {
                 Button { page = .main } label: { symbol("chevron.left", "主菜单") }
             }
-            Text(page == .main ? "主菜单" : (page == .info ? "媒体信息" : "控制窗口")).font(.headline)
+            Text(tabs.contains(page ?? .main) ? "控制窗口" : (page?.rawValue ?? "")).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
             Spacer()
             Button { model.toggle() } label: {
                 symbol(state.phase == .playing ? "pause.fill" : "play.fill", "播放或暂停")
@@ -104,6 +112,8 @@ struct ControlPanel: View {
 
     private var mainMenu: some View {
         VStack(spacing: 4) {
+            row("播放列表", PanelPage.playlist.icon, "\(model.playlist.items.count) 部") { page = .playlist }
+            row("章节与书签", PanelPage.points.icon, "\(model.marks.count) 个书签") { page = .points }
             row("打开视频", "folder") { page = nil; choose(.video) }
             row("视频截图", "camera", "原尺寸 PNG") { page = nil; model.capture() }
                 .disabled(!ready || model.capturing)

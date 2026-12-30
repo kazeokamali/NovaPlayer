@@ -23,6 +23,11 @@ BOOL NovaSetTextStyle(id object, NSString *family, NSInteger divisor, NSInteger 
     return YES;
 }
 
+NSArray *NovaChapters(id object) {
+    VLCMediaPlayer *player = object;
+    return [player chapterDescriptionsOfTitle:player.currentTitleIndex];
+}
+
 // The iOS framework exports libVLC's 3.x memory-output API, but does not
 // package the C headers. Keep this narrow declaration next to the adapter.
 #import <ImageIO/ImageIO.h>

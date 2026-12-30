@@ -39,11 +39,14 @@ final class PlaybackTests: XCTestCase {
         try await waitFor(engine) {
             $0.phase == .playing && $0.canSeek && $0.elapsed > 0 && $0.audio.count == 2 && $0.subtitles.count == 2
         }
+        try await waitFor(engine) { $0.chapters.count == 3 }
+        XCTAssertEqual(engine.snapshot().chapters.map(\.name), ["开场", "中段", "结尾"])
+        XCTAssertEqual(engine.snapshot().chapters.map(\.time), [0, 4, 8])
         engine.pause()
         try await waitFor(engine) { $0.phase == .paused }
         engine.play()
         try await waitFor(engine) { $0.phase == .playing }
-        engine.seek(seconds: 4)
+        engine.seek(seconds: engine.snapshot().chapters[1].time)
         try await waitFor(engine) { $0.elapsed >= 3.8 && $0.elapsed < 6 }
         let state = engine.snapshot()
         let audio = try XCTUnwrap(state.audio.first { $0.id != state.audioID })
@@ -63,7 +66,7 @@ final class PlaybackTests: XCTestCase {
         }
         engine.open(try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4")))
         try await waitFor(engine) {
-            $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty && $0.delayMS == 0
+            $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty && $0.delayMS == 0 && $0.chapters.isEmpty
         }
     }
 
@@ -230,6 +233,142 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(engine.target, 9)
         model.close()
         XCTAssertFalse(model.loop.complete)
+    }
+
+    func testChapterNamesAndMilliseconds() {
+        let chapters = Chapter.list([
+            ["VLCChapterDescriptionTimeOffset": 30500, "VLCChapterDescriptionName": "  "],
+            ["VLCChapterDescriptionTimeOffset": 5000, "VLCChapterDescriptionName": "  开场 "],
+            ["VLCChapterDescriptionTimeOffset": -1], ["unrelated": "not a chapter"]
+        ])
+        XCTAssertEqual(chapters.map(\.name), ["开场", "章节 1"])
+        XCTAssertEqual(chapters.map(\.time), [5, 30.5])
+    }
+
+    func testPlaylistOrderingModesAndIndependentHistory() throws {
+        var movie = Movie(key: "/A/movie.mkv", name: "movie.mkv", location: "A")
+        movie.marks = [VideoMark(name: "开头", time: 5)]
+        let a = PlaylistItem(movie)
+        let b = PlaylistItem(Movie(key: "/B/movie.mkv", name: "movie.mkv", location: "B"))
+        var list = Playlist()
+        list.append([a, b, a])
+        XCTAssertEqual(list.items.map(\.key), [a.key, b.key])
+        XCTAssertEqual(list.target(from: a.key, automatic: true)?.key, b.key)
+        XCTAssertNil(list.target(from: b.key, automatic: true))
+        list.order = .repeatAll
+        XCTAssertEqual(list.target(from: b.key, automatic: true)?.key, a.key)
+        XCTAssertEqual(list.target(from: a.key, offset: -1, automatic: false)?.key, b.key)
+        list.order = .repeatOne
+        XCTAssertEqual(list.target(from: a.key, automatic: true)?.key, a.key)
+        XCTAssertEqual(list.target(from: a.key, automatic: false)?.key, b.key)
+        list.order = .stop
+        XCTAssertNil(list.target(from: a.key, automatic: true))
+        list.move(b.key, by: -1)
+        XCTAssertEqual(list.items.map(\.key), [b.key, a.key])
+        var library = MediaLibrary()
+        library.playlist = list
+        library.put(movie)
+        let url = try temporaryDirectory().appendingPathComponent("queue.json")
+        try library.save(to: url)
+        let loaded = try MediaLibrary.load(from: url)
+        XCTAssertEqual(loaded.playlist?.order, .stop)
+        XCTAssertEqual(loaded.playlist?.items.map(\.key), [b.key, a.key])
+        XCTAssertEqual(a.movie(in: loaded).marks?.first?.name, "开头")
+        library.movies = []
+        XCTAssertNil(a.movie(in: library).marks)
+    }
+
+    @MainActor
+    func testBookmarksSurviveReopenAndSeek() async throws {
+        let store = try temporaryDirectory().appendingPathComponent("marks.json")
+        let engine = TestEngine()
+        let video = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let model = PlayerModel(engine: engine, storage: store)
+        model.setMode(.restart)
+        model.open(video, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 6, duration: 12, canSeek: true)
+        model.refresh()
+        model.addMark()
+        let mark = try XCTUnwrap(model.marks.first)
+        model.renameMark(mark.id, to: " 安装步骤 ")
+        model.addMark()
+        XCTAssertEqual(model.marks.count, 1)
+        engine.state.elapsed = 2
+        model.refresh()
+        model.addMark()
+        XCTAssertEqual(model.marks.map(\.time), [2, 6])
+        model.close()
+        let restored = PlayerModel(engine: engine, storage: store)
+        restored.open(video, as: .video)
+        engine.state = PlaybackState(phase: .paused, elapsed: 0, duration: 12, canSeek: true)
+        restored.refresh()
+        XCTAssertEqual(restored.marks.last?.name, "安装步骤")
+        restored.jump(to: mark.time)
+        XCTAssertEqual(engine.target, 6)
+        restored.deleteMark(mark.id)
+        XCTAssertEqual(try MediaLibrary.load(from: store).movies.first?.marks?.count, 1)
+        restored.close()
+    }
+
+    @MainActor
+    func testEndAdvancesOnlyWithPlaylistAndStopsAtLastItem() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("queue.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        let mkv = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let mp4 = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.enqueueFiles([mkv, mp4])
+        XCTAssertEqual(model.playlist.items.count, 2)
+        XCTAssertTrue(model.library.movies.isEmpty)
+        model.open(mkv, as: .video)
+        engine.state = PlaybackState(phase: .ended, elapsed: 12, duration: 12)
+        model.refresh()
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.title, "Tracks.mkv")
+        model.includeCurrent()
+        model.toggle()
+        engine.state = PlaybackState(phase: .playing, elapsed: 11, duration: 12, canSeek: true)
+        model.refresh()
+        engine.state.phase = .ended
+        model.refresh()
+        XCTAssertTrue(model.busy)
+        for _ in 0..<100 {
+            if !model.busy { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(model.title, "Pattern.mp4")
+        XCTAssertTrue(model.playingList)
+        XCTAssertEqual(model.library.movies.first?.finished, true)
+        engine.state = PlaybackState(phase: .ended, elapsed: 12, duration: 12)
+        model.refresh()
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.state.phase, .ended)
+        model.clearPlaylist()
+        XCTAssertFalse(model.playingList)
+        XCTAssertEqual(model.library.movies.count, 2)
+        model.close()
+    }
+
+    @MainActor
+    func testClosingAndBackgroundCancelPendingAdvance() async throws {
+        let store = try temporaryDirectory().appendingPathComponent("advance.json")
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: store)
+        let mkv = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let mp4 = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.enqueueFiles([mkv, mp4])
+        model.open(mkv, as: .video)
+        model.includeCurrent()
+        engine.state = PlaybackState(phase: .ended, elapsed: 12, duration: 12)
+        model.refresh()
+        XCTAssertTrue(model.busy)
+        model.setForeground(false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.title, "Tracks.mkv")
+        XCTAssertFalse(model.busy)
+        model.setForeground(true)
+        model.close()
+        XCTAssertEqual(model.state.phase, .idle)
     }
 
     func testIdentityAndPersistence() throws {

@@ -22,6 +22,7 @@ struct Movie: Codable, Identifiable {
     var subtitleID: Int32?
     var rate: Float = 1
     var settings: PlaybackSettings?
+    var marks: [VideoMark]?
 
     var sample: Bool { key.hasPrefix("sample:") }
     var resumeTime: Double? {
@@ -52,6 +53,7 @@ struct MediaLibrary: Codable {
     var places: [Place] = []
     var mode: ResumeMode = .ask
     var defaults: PlaybackSettings?
+    var playlist: Playlist?
 
     var orderedPlaces: [Place] {
         places.sorted { a, b in a.pinned == b.pinned ? a.visited > b.visited : a.pinned }

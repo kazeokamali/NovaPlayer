@@ -7,6 +7,9 @@ final class VLCEngine: PlaybackEngine {
     private var player: VLCMediaPlayer?
     private var openedAt = Date()
     private var started = false
+    private var chapters: [Chapter] = []
+    private var chapterChecks = 0
+    private var nextCheck = Date.distantPast
 
     func open(_ url: URL, margin: Int) {
         close()
@@ -15,6 +18,9 @@ final class VLCEngine: PlaybackEngine {
         next.media = VLCMedia(url: url)
         player = next
         started = false
+        chapters = []
+        chapterChecks = 0
+        nextCheck = .distantPast
         openedAt = Date()
         next.play()
     }
@@ -43,6 +49,13 @@ final class VLCEngine: PlaybackEngine {
             else if !started && Date().timeIntervalSince(openedAt) > 30 { state.phase = .failed }
             else { state.phase = started ? .paused : .loading }
         }
+        // Chapter metadata can appear shortly after the first decoded frame.
+        if started && chapters.isEmpty && chapterChecks < 5 && Date() >= nextCheck {
+            chapters = Chapter.list(NovaChapters(p))
+            chapterChecks += 1
+            nextCheck = Date().addingTimeInterval(1)
+        }
+        state.chapters = chapters
         state.audio = Track.list(ids: p.audioTrackIndexes, names: p.audioTrackNames)
         state.subtitles = Track.list(ids: p.videoSubTitlesIndexes, names: p.videoSubTitlesNames)
         state.audioID = p.currentAudioTrackIndex

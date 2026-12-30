@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 enum ImportKind {
-    case video, subtitle, folder, relocate(UUID)
+    case video, subtitle, folder, enqueue, relocate(UUID)
 
     func accepts(_ url: URL) -> Bool {
         let types = self == .subtitle
@@ -17,6 +17,7 @@ extension ImportKind: Equatable {}
 struct PendingMovie {
     let file: OpenFile
     var movie: Movie
+    var fromPlaylist = false
 }
 
 @MainActor
@@ -50,6 +51,11 @@ final class PlayerModel: ObservableObject {
     private var styleAvailable = true
     @Published private(set) var rate: Float = 1
 
+    @Published private(set) var playingList = false
+    @Published private(set) var currentKey: String?
+    @Published private(set) var marks: [VideoMark] = []
+    private var openGeneration = 0
+    private var foreground = true
     private let storage: URL
     private var saveEnabled = true
     private var video: OpenFile?
@@ -135,15 +141,174 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    func reopen(_ movie: Movie, mode: ResumeMode? = nil) {
+    var playlist: Playlist { library.playlist ?? Playlist() }
+    var listIndex: Int? { playlist.items.firstIndex { $0.key == currentKey } }
+
+    private func commitList(_ list: Playlist) {
+        library.playlist = list
+        if listIndex == nil { playingList = false }
+        save()
+    }
+
+    func setOrder(_ order: PlayOrder) {
+        var list = playlist
+        list.order = order
+        commitList(list)
+    }
+
+    func moveItem(_ key: String, by offset: Int) {
+        var list = playlist
+        list.move(key, by: offset)
+        commitList(list)
+    }
+
+    func removeItem(_ key: String) {
+        var list = playlist
+        list.items.removeAll { $0.key == key }
+        commitList(list)
+    }
+
+    func clearPlaylist() { commitList(Playlist(order: playlist.order)) }
+
+    func enqueue(_ movie: Movie) {
+        var list = playlist
+        list.append([PlaylistItem(movie)])
+        commitList(list)
+    }
+
+    func includeCurrent() {
+        guard let current else { return }
+        enqueue(current)
+        playingList = true
+    }
+
+    func enqueueFiles(_ urls: [URL]) {
+        let items = urls.compactMap { url -> PlaylistItem? in
+            guard ImportKind.video.accepts(url) else { return nil }
+            let sample = url.deletingLastPathComponent().path == Bundle.main.bundlePath
+            let file = OpenFile(url)
+            guard file.readable else { return nil }
+            let key = sample ? "sample:" + url.lastPathComponent : url.standardizedFileURL.path
+            let location = sample ? "内置测试片" : MediaLibrary.displayPath(url.deletingLastPathComponent())
+            var movie = Movie(key: key, name: url.lastPathComponent, location: location)
+            if !sample {
+                guard let bookmark = try? file.bookmark() else { return nil }
+                movie.bookmark = bookmark
+            }
+            return PlaylistItem(movie)
+        }
+        var list = playlist
+        list.append(items)
+        commitList(list)
+        if items.count != urls.count {
+            message = "已处理 \(items.count) 个视频。其余文件格式不支持、未下载或无法保存访问权限。"
+        }
+    }
+
+    func enqueueDirectory() {
+        guard let directory else { return }
+        let items = directory.entries.filter { !$0.directory }.map { entry -> PlaylistItem in
+            let relative = directory.relative(entry.name)
+            let url = directory.root.url.appendingPathComponent(relative)
+            var movie = Movie(key: url.standardizedFileURL.path, name: entry.name,
+                              location: MediaLibrary.displayPath(url.deletingLastPathComponent()))
+            movie.folderID = directory.place.id
+            movie.relativePath = relative
+            return PlaylistItem(movie)
+        }
+        var list = playlist
+        list.append(items)
+        commitList(list)
+        self.directory = nil
+    }
+
+    func playItem(_ item: PlaylistItem, automatic: Bool = false) {
+        guard !busy else { return }
+        if item.key == currentKey {
+            playingList = true
+            if state.phase == .ended || state.phase == .failed { restart(at: 0) }
+            return
+        }
+        // Manual selection respects the user's prompt. Unattended playback
+        // continues unfinished items unless the user explicitly chose restart.
+        let mode: ResumeMode? = automatic ? (library.mode == .restart ? .restart : .resume) : nil
+        reopen(item.movie(in: library), mode: mode, fromPlaylist: true)
+    }
+
+    func neighbor(_ offset: Int) -> PlaylistItem? {
+        guard let currentKey else { return nil }
+        return playlist.target(from: currentKey, offset: offset, automatic: false)
+    }
+
+    private func advance() {
+        guard foreground, playingList, !busy, pending == nil, let currentKey,
+              let next = playlist.target(from: currentKey, automatic: true) else { return }
+        playItem(next, automatic: true)
+    }
+
+    func setForeground(_ value: Bool) {
+        foreground = value
+        if !value {
+            openGeneration += 1
+            busy = false
+            pause()
+        }
+    }
+
+    func addMark() {
+        guard state.canSeek, current != nil else { return }
+        let time = state.elapsed
+        guard !marks.contains(where: { abs($0.time - time) < 0.5 }) else {
+            message = "此处已有书签。"
+            return
+        }
+        marks.append(VideoMark(name: "书签 " + PlaybackState.clock(time), time: time))
+        marks.sort { $0.time < $1.time }
+        saveMarks()
+    }
+
+    func renameMark(_ id: UUID, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let index = marks.firstIndex(where: { $0.id == id }) else { return }
+        marks[index].name = clean
+        saveMarks()
+    }
+
+    func deleteMark(_ id: UUID) {
+        marks.removeAll { $0.id == id }
+        saveMarks()
+    }
+
+    private func saveMarks() {
+        current?.marks = marks
+        if let current, let i = library.movies.firstIndex(where: { $0.id == current.id }) {
+            library.movies[i].marks = marks
+            save()
+        } else { checkpoint() }
+    }
+
+    func jump(to time: Double) {
+        if state.phase == .ended { restart(at: time) }
+        else if state.canSeek { seek(time) }
+    }
+
+    func reopen(_ movie: Movie, mode: ResumeMode? = nil, fromPlaylist: Bool = false) {
         guard !busy else { return }
         let place = library.places.first { $0.id == movie.folderID }
         busy = true
+        if state.phase == .playing { pause() }
+        openGeneration += 1
+        let generation = openGeneration
         Task {
-            defer { busy = false }
             let file = await Task.detached(priority: .userInitiated) { OpenFile.reopen(movie, in: place) }.value
-            guard let file else { missing = movie; return }
-            prepare(file, previous: movie, place: place, relative: movie.relativePath, mode: mode)
+            guard generation == openGeneration else { return }
+            busy = false
+            guard let file else {
+                if library.movies.contains(where: { $0.id == movie.id }) { missing = movie }
+                else { message = "无法访问「\(movie.name)」。请重新连接设备或将原文件重新加入列表。" }
+                return
+            }
+            prepare(file, previous: movie, place: place, relative: movie.relativePath, mode: mode, fromPlaylist: fromPlaylist)
         }
     }
 
@@ -189,7 +354,7 @@ final class PlayerModel: ObservableObject {
     }
 
     private func prepare(_ file: OpenFile, previous: Movie? = nil, place: Place? = nil,
-                         relative: String? = nil, mode: ResumeMode? = nil) {
+                         relative: String? = nil, mode: ResumeMode? = nil, fromPlaylist: Bool = false) {
         guard file.readable else { message = "无法读取视频。请确认已下载并重新选择。"; return }
         let url = file.url
         let sample = url.deletingLastPathComponent().path == Bundle.main.bundlePath
@@ -210,7 +375,7 @@ final class PlayerModel: ObservableObject {
             movie.relativePath = relative
         }
         if !sample { movie.bookmark = (try? file.bookmark()) ?? movie.bookmark }
-        let request = PendingMovie(file: file, movie: movie)
+        let request = PendingMovie(file: file, movie: movie, fromPlaylist: fromPlaylist)
         let behavior = mode ?? library.mode
         if movie.resumeTime != nil && behavior == .ask {
             pending = request
@@ -231,6 +396,9 @@ final class PlayerModel: ObservableObject {
         directory = nil
         video = request.file
         current = request.movie
+        currentKey = request.movie.key
+        marks = request.movie.marks ?? []
+        playingList = request.fromPlaylist
         title = request.movie.name
         pendingSeek = resume ? request.movie.resumeTime : nil
         restoreAudio = request.movie.audioID
@@ -354,12 +522,12 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    func refresh() {
+    func refresh(allowAdvance: Bool = true) {
         guard video != nil else { return }
         let next = engine.snapshot()
         let changed = state.phase != next.phase
         if next != state { state = next }
-        if repeatIfNeeded(next) { return }
+        if allowAdvance && foreground && repeatIfNeeded(next) { return }
         if next.phase == .playing || next.phase == .paused {
             if restoring {
                 restoring = false
@@ -396,6 +564,7 @@ final class PlayerModel: ObservableObject {
         }
         if (changed && (next.phase == .paused || next.phase == .ended)) ||
             (next.phase == .playing && Date().timeIntervalSince(lastSave) >= 5) { checkpoint() }
+        if allowAdvance && changed && next.phase == .ended { advance() }
         if let pending = pendingSubtitle {
             if next.subtitles.contains(where: { !pending.ids.contains($0.id) }) {
                 pendingSubtitle = nil
@@ -410,6 +579,12 @@ final class PlayerModel: ObservableObject {
         guard var movie = current, pendingSeek == nil, state.duration > 0 || movie.duration > 0,
               state.phase == .playing || state.phase == .paused || state.phase == .ended else { return }
         movie.settings = settings
+        if let old = library.movies.first(where: { $0.id == movie.id }), old.key != movie.key,
+           var list = library.playlist, let index = list.items.firstIndex(where: { $0.key == old.key }) {
+            list.items[index] = PlaylistItem(movie)
+            list.items = list.items.enumerated().filter { $0.offset == index || $0.element.key != movie.key }.map(\.element)
+            library.playlist = list
+        }
         movie.record(state)
         movie.lastPlayed = Date()
         current = movie
@@ -463,12 +638,17 @@ final class PlayerModel: ObservableObject {
     }
 
     func close() {
+        openGeneration += 1
+        busy = false
         guard video != nil else { return }
-        refresh()
+        refresh(allowAdvance: false)
         checkpoint()
         engine.close()
         video = nil
         current = nil
+        playingList = false
+        currentKey = nil
+        marks = []
         sidecars.removeAll()
         pendingSeek = nil
         seekRequestedAt = nil

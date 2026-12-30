@@ -30,6 +30,7 @@ struct PlaybackState: Equatable {
     var elapsed = 0.0
     var duration = 0.0
     var canSeek = false
+    var chapters: [Chapter] = []
     var audio: [Track] = []
     var subtitles: [Track] = []
     var audioID: Int32 = -1

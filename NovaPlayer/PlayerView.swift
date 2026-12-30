@@ -9,6 +9,9 @@ struct PlayerView: View {
     @State private var showControls = true
     @State private var panel: PanelPage?
     @State private var remember = false
+    @State private var locked = false
+    @State private var unlockVisible = false
+    @State private var unlockTimer: Task<Void, Never>?
     @State private var scrub: Double?
 
     private var state: PlaybackState { model.state }
@@ -28,11 +31,16 @@ struct PlayerView: View {
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
             .ignoresSafeArea().contentShape(Rectangle())
-            .onTapGesture { withAnimation { showControls.toggle() } }
+            .onTapGesture {
+                if locked { revealUnlock() }
+                else { withAnimation { showControls.toggle() } }
+            }
             if !active {
                 LibraryView(model: model, choose: choose)
             } else {
-                if panel == nil && (showControls || state.phase != .playing) {
+                if locked {
+                    if unlockVisible { unlockButton }
+                } else if panel == nil && (showControls || state.phase != .playing) {
                     controls
                 }
                 if state.phase == .loading {
@@ -51,6 +59,7 @@ struct PlayerView: View {
             if let request = model.pending { resumeCard(request.movie) }
         }
         .onChange(of: active) { _, _ in
+            locked = false
             showControls = true
             scrub = nil
             panel = nil
@@ -59,7 +68,15 @@ struct PlayerView: View {
             CapturePreview(frame: frame)
                 .onDisappear { try? FileManager.default.removeItem(at: frame.url) }
         }
-        .statusBarHidden(active && !showControls && state.phase == .playing)
+        .statusBarHidden(active && (locked || !showControls) && state.phase == .playing)
+        .onChange(of: state.phase) { _, phase in
+            UIApplication.shared.isIdleTimerDisabled = phase == .playing && scenePhase == .active
+            if phase == .failed || phase == .ended || phase == .paused { unlock() }
+        }
+        .onChange(of: model.currentKey) { _, _ in
+            scrub = nil
+            panel = nil
+        }
         .task(id: active) {
             guard active else { return }
             while !Task.isCancelled {
@@ -68,13 +85,22 @@ struct PlayerView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.pause() }
+            if phase == .background { model.setForeground(false); unlock() }
+            if phase == .active { model.setForeground(true) }
+            UIApplication.shared.isIdleTimerDisabled = phase == .active && state.phase == .playing
         }
-        .onDisappear { model.close() }
+        .onDisappear {
+            unlockTimer?.cancel()
+            UIApplication.shared.isIdleTimerDisabled = false
+            model.close()
+        }
         // Some providers expose MKV and ASS only as generic data. Validate the extension on return.
-        .fileImporter(isPresented: $importing, allowedContentTypes: kind == .folder ? [.folder] : [.data]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: kind == .folder ? [.folder] : [.data],
+                      allowsMultipleSelection: kind == .enqueue) { result in
             switch result {
-            case .success(let url):
+            case .success(let urls):
+                if kind == .enqueue { model.enqueueFiles(urls); return }
+                guard let url = urls.first else { return }
                 scrub = nil
                 showControls = true
                 model.open(url, as: kind)
@@ -93,6 +119,31 @@ struct PlayerView: View {
         .alert("NovaPlayer", isPresented: Binding(
             get: { model.message != nil }, set: { if !$0 { model.message = nil } }
         )) { Button("好", role: .cancel) {} } message: { Text(model.message ?? "") }
+    }
+
+    private func revealUnlock() {
+        unlockTimer?.cancel()
+        unlockVisible = true
+        unlockTimer = Task {
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { unlockVisible = false }
+        }
+    }
+
+    private func unlock() {
+        guard locked else { return }
+        locked = false
+        unlockTimer?.cancel()
+        unlockVisible = false
+        showControls = true
+    }
+
+    private var unlockButton: some View {
+        Button(action: unlock) {
+            Label("解除锁定", systemImage: "lock.open.fill")
+                .font(.subheadline.bold()).padding(.horizontal, 18).frame(height: 48)
+                .background(.regularMaterial, in: .capsule)
+        }.foregroundStyle(.white)
     }
 
     private func choose(_ type: ImportKind) {
@@ -134,10 +185,15 @@ struct PlayerView: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 2) {
                 Button { scrub = nil; model.close() } label: { icon("xmark", "关闭视频") }
                 Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
+                Button {
+                    locked = true
+                    revealUnlock()
+                } label: { icon("lock.open", "锁定播放控件") }
+                    .disabled(state.phase != .playing)
                 Button { model.capture() } label: {
                     if model.capturing { ProgressView().frame(width: 44, height: 44) }
                     else { icon("camera", "视频截图") }
@@ -183,13 +239,13 @@ struct PlayerView: View {
                         icon("goforward.10", "前进十秒")
                     }.disabled(!state.canSeek)
                     Spacer(minLength: 0)
+                    Button { panel = .playlist } label: { icon("list.bullet.rectangle", "播放列表") }
                     audioMenu
                     subtitleMenu
-                    Button { panel = .subtitle } label: { icon("timer", "字幕同步") }
-                        .disabled(state.subtitles.isEmpty)
+                    Button { panel = .points } label: { icon("bookmark", "章节与书签") }
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 6)
+            .padding(.horizontal, 6).padding(.top, 24).padding(.bottom, 6)
             .background(LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom))
         }
         .foregroundStyle(.white)
@@ -214,6 +270,7 @@ struct PlayerView: View {
 
     private var subtitleMenu: some View {
         Menu {
+            Button { panel = .subtitle } label: { Label("字幕同步与样式", systemImage: "timer") }
             Button { choose(.subtitle) } label: { Label("加载外挂字幕", systemImage: "plus") }
             if model.isSample {
                 Menu("试用外挂字幕") {
