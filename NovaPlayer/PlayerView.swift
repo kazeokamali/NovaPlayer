@@ -19,7 +19,7 @@ struct PlayerView: View {
     private var state: PlaybackState { model.state }
     private var active: Bool { state.phase != .idle }
 
-    private var controlsVisible: Bool { showControls || state.phase != .playing }
+    private var controlsVisible: Bool { showControls || (state.phase != .playing && state.phase != .paused) }
     private var hideToken: Int? {
         guard showControls, !voiceOver, !locked, scenePhase == .active, state.phase == .playing,
               panel == nil, !importing, !model.isScrubbing, model.preferences.controlTimeout > 0,
@@ -50,13 +50,26 @@ struct PlayerView: View {
                     .scaleEffect(x: framing.mirror ? -1 : 1, y: 1)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
             }
-            .ignoresSafeArea().contentShape(Rectangle())
-            .onTapGesture {
-                if !locked { withAnimation { showControls.toggle() } }
-            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             if !active {
                 LibraryView(model: model, choose: choose)
             } else {
+                // Keep input independent of VLC's changing UIKit drawable. Controls,
+                // the lock and panels are separate siblings above this hit area.
+                if !locked && panel == nil {
+                    Button {
+                        lastTouch &+= 1
+                        if state.phase == .playing || state.phase == .paused { showControls.toggle() }
+                        else { showControls = true }
+                    } label: {
+                        Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("player.surface")
+                    .accessibilityLabel(controlsVisible ? "隐藏播放控件" : "显示播放控件")
+                }
                 if panel == nil, showInfoOverlay, inspectionKey != nil {
                     MediaOverlay(model: model, report: report, compact: controlsVisible)
                         .allowsHitTesting(false)
@@ -113,9 +126,9 @@ struct PlayerView: View {
             model.openDocument(url)
         }
         .task(id: hideToken) {
-            guard hideToken != nil else { return }
+            guard let token = hideToken else { return }
             do { try await Task.sleep(for: .seconds(model.preferences.controlTimeout)) } catch { return }
-            guard !Task.isCancelled, !model.isScrubbing else { return }
+            guard !Task.isCancelled, token == hideToken, !model.isScrubbing else { return }
             withAnimation(.easeOut(duration: 0.2)) { showControls = false }
         }
         .task(id: inspectionKey) {
@@ -158,7 +171,10 @@ struct PlayerView: View {
         .statusBarHidden(active && (locked || !showControls) && state.phase == .playing)
         .onChange(of: state.phase) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .playing && scenePhase == .active
-            if phase == .failed || phase == .ended || phase == .paused { unlock() }
+            if phase == .failed || phase == .ended || phase == .paused {
+                unlock()
+                showControls = true
+            }
         }
         .onChange(of: model.currentKey) { _, _ in
             showInfoOverlay = false
@@ -267,6 +283,7 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
                 Button { model.close() } label: { icon("xmark", "关闭视频") }
+                    .accessibilityIdentifier("player.close")
                 Button { panel = .info } label: {
                     HStack(spacing: 6) {
                         Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
@@ -290,6 +307,7 @@ struct PlayerView: View {
                 }
                 Button { panel = .sound } label: { icon("slider.horizontal.3", "控制窗口") }
                 Button { panel = .main } label: { icon("ellipsis.circle", "主菜单") }
+                    .accessibilityIdentifier("player.menu")
             }
             .padding(.horizontal, 12).padding(.bottom, 14)
             .background(LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
@@ -316,6 +334,8 @@ struct PlayerView: View {
                         default: icon("play.fill", "播放")
                         }
                     }.disabled(state.phase == .loading)
+                    .accessibilityIdentifier("player.toggle")
+                    .accessibilityValue(state.phase == .playing ? "正在播放" : (state.phase == .paused ? "已暂停" : ""))
                     Button { lastTouch &+= 1; model.skip(forward: false) } label: {
                         icon("gobackward.\(model.skipSeconds)", "后退 \(model.skipSeconds) 秒")
                     }.disabled(!model.canScrub)
@@ -541,6 +561,9 @@ private struct PlaybackTimeline: View {
 
 private struct Surface: UIViewRepresentable {
     let view: UIView
-    func makeUIView(context: Context) -> UIView { view }
+    func makeUIView(context: Context) -> UIView {
+        view.isUserInteractionEnabled = false
+        return view
+    }
     func updateUIView(_ uiView: UIView, context: Context) {}
 }

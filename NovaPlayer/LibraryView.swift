@@ -139,7 +139,7 @@ struct LibraryView: View {
                     Button("MP4 · 单音轨") { sample("Pattern", "mp4") }
                 } label: {
                     Label("播放测试片", systemImage: "film").font(.subheadline).frame(minHeight: 40)
-                }
+                }.accessibilityIdentifier("library.samples")
             }
         }
     }
