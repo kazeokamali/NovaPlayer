@@ -20,6 +20,7 @@ struct Movie: Codable, Identifiable {
     var finished = false
     var audioID: Int32?
     var subtitleID: Int32?
+    var externalSubtitle: SubtitleReference?
     var rate: Float = 1
     var settings: PlaybackSettings?
     var marks: [VideoMark]?

@@ -77,6 +77,10 @@ struct PlayerView: View {
         .sheet(isPresented: $model.presentingAirPlay, onDismiss: model.finishAirPlay) {
             if let session = model.airPlay { AirPlayView(session: session) }
         }
+        .sheet(item: $model.transcript, onDismiss: model.endTranscript) { source in
+            TranscriptView(source: source, position: state.elapsed, delay: model.settings.subtitleDelay,
+                           duration: state.duration, canSeek: state.canSeek, jump: model.jump)
+        }
         .sheet(item: $model.frame) { frame in
             CapturePreview(frame: frame)
                 .onDisappear { try? FileManager.default.removeItem(at: frame.url) }
@@ -290,6 +294,7 @@ struct PlayerView: View {
         Menu {
             Button { panel = .subtitle } label: { Label("字幕同步与样式", systemImage: "timer") }
             Button { choose(.subtitle) } label: { Label("加载外挂字幕", systemImage: "plus") }
+            SubtitleActions(model: model)
             if model.isSample {
                 Menu("试用外挂字幕") {
                     ForEach(["srt", "ass"], id: \.self) { ext in
@@ -307,9 +312,10 @@ struct PlayerView: View {
                 else { Text("关闭字幕") }
             }
             ForEach(state.subtitles) { track in
+                let name = model.externalTracks[track.id]?.name ?? track.name
                 Button { model.selectSubtitle(track.id) } label: {
-                    if track.id == state.subtitleID { Label(track.name, systemImage: "checkmark") }
-                    else { Text(track.name) }
+                    if track.id == state.subtitleID { Label(name, systemImage: "checkmark") }
+                    else { Text(name) }
                 }
             }
         } label: { icon("captions.bubble", "选择或加载字幕") }

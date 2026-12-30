@@ -72,8 +72,17 @@ final class PlayerModel: ObservableObject {
     private var restoreAudio: Int32?
     private var restoreSubtitle: Int32?
     private var restoreRate = false
-    private var sidecars: [OpenFile] = []
-    private var pendingSubtitle: (ids: Set<Int32>, deadline: Date)?
+    @Published private(set) var subtitleFiles: [String] = []
+    @Published private(set) var externalTracks: [Int32: SubtitleSource] = [:]
+    @Published private(set) var loadingSubtitle = false
+    @Published var transcript: SubtitleSource?
+    private var subtitleFolder: OpenFile?
+    private var discoveryTask: Task<Void, Never>?
+    private var autoRestore = false
+    private var queuedSubtitle: SubtitleSource?
+    private var pendingSubtitle: (source: SubtitleSource, ids: Set<Int32>, deadline: Date)?
+    private var resumeAfterTranscript: String?
+    var activeSubtitle: SubtitleSource? { externalTracks[state.subtitleID] }
     var isSample: Bool { current?.sample == true }
     var location: String { current.map { library.location(for: $0) } ?? "" }
 
@@ -413,14 +422,8 @@ final class PlayerModel: ObservableObject {
                 message = "请在播放或暂停期间添加字幕。"
                 return
             }
-            let ids = Set(state.subtitles.map(\.id))
-            guard engine.attachSubtitle(url) else {
-                message = "字幕加载失败，请检查文件内容和编码。"
-                return
-            }
-            restoreSubtitle = nil
-            sidecars.append(file)
-            pendingSubtitle = (ids, Date().addingTimeInterval(5))
+            let reference = isNetwork ? nil : SubtitleReference.manual(file)
+            attach(SubtitleSource(file: file, reference: reference))
         } else if case let .relocate(id) = kind {
             guard let old = library.movies.first(where: { $0.id == id }) else { return }
             guard !library.movies.contains(where: { $0.id != id && $0.key == url.standardizedFileURL.path }) else {
@@ -495,7 +498,10 @@ final class PlayerModel: ObservableObject {
         } catch { message = "音频会话启动失败，可能无法输出声音。" }
         state.phase = .loading
         engine.open(request.file.url, margin: settings.text.position.margin)
-        if request.file.url.isFileURL { Cover.generate(for: request.movie.id, file: request.file) }
+        if request.file.url.isFileURL {
+            Cover.generate(for: request.movie.id, file: request.file)
+            discoverSubtitles(request)
+        }
     }
 
     private func applySettings(after old: PlaybackSettings?) {
@@ -531,12 +537,15 @@ final class PlayerModel: ObservableObject {
         seekRequestedAt = nil
         pauseAfterSeek = false
         restoreAudio = current?.audioID
-        restoreSubtitle = sidecars.isEmpty ? current?.subtitleID : state.subtitleID
+        queuedSubtitle = pendingSubtitle?.source ?? queuedSubtitle ?? activeSubtitle
+        pendingSubtitle = nil
+        loadingSubtitle = false
+        externalTracks = [:]
+        restoreSubtitle = queuedSubtitle == nil ? current?.subtitleID : nil
         restoreRate = rate != 1
         restoring = true
         state = PlaybackState(phase: .loading)
         engine.open(video.url, margin: settings.text.position.margin)
-        for file in sidecars { _ = engine.attachSubtitle(file.url) }
     }
 
     func markA() {
@@ -614,6 +623,7 @@ final class PlayerModel: ObservableObject {
                 applySettings(after: nil)
             }
             if restoreRate { engine.setRate(rate); restoreRate = false }
+            updateSubtitles(next)
             if let id = restoreAudio, next.audio.contains(where: { $0.id == id }) { selectAudio(id) }
             if let id = restoreSubtitle, !next.subtitles.isEmpty,
                id == -1 || next.subtitles.contains(where: { $0.id == id }) { selectSubtitle(id) }
@@ -645,14 +655,87 @@ final class PlayerModel: ObservableObject {
         if (changed && (next.phase == .paused || next.phase == .ended)) ||
             (next.phase == .playing && Date().timeIntervalSince(lastSave) >= 5) { checkpoint() }
         if allowAdvance && changed && next.phase == .ended { advance() }
-        if let pending = pendingSubtitle {
-            if next.subtitles.contains(where: { !pending.ids.contains($0.id) }) {
-                pendingSubtitle = nil
-            } else if Date() >= pending.deadline {
-                pendingSubtitle = nil
-                message = "未检测到新字幕轨道，请检查字幕格式或恢复播放后重试。"
-            }
+    }
+
+    private func discoverSubtitles(_ request: PendingMovie) {
+        let movie = request.movie
+        let place = library.places.first { $0.id == movie.folderID }
+        guard place != nil || movie.externalSubtitle != nil else { return }
+        autoRestore = true
+        discoveryTask = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) {
+                SubtitleDiscovery.find(for: movie, video: request.file, place: place)
+            }.value
+            guard !Task.isCancelled, let self, self.video === request.file else { return }
+            self.subtitleFolder = found.folder
+            self.subtitleFiles = found.names
+            guard self.autoRestore else { return }
+            self.queuedSubtitle = found.restored
+            if found.missing { self.message = "上次的外挂字幕无法访问，请重新加载字幕。视频可继续播放。" }
         }
+    }
+
+    func chooseSibling(_ name: String) {
+        guard subtitleFiles.contains(name) else { return }
+        let ref = SubtitleReference.sibling(name)
+        guard let file = ref.resolve(in: subtitleFolder) else {
+            message = "无法读取字幕，请确认文件已下载。"
+            return
+        }
+        attach(SubtitleSource(file: file, reference: ref))
+    }
+
+    private func attach(_ source: SubtitleSource) {
+        guard !loadingSubtitle else { message = "正在加载上一份字幕，请稍后重试。"; return }
+        autoRestore = false
+        queuedSubtitle = nil
+        if let existing = externalTracks.first(where: { $0.value.file.url == source.file.url }) {
+            selectSubtitle(existing.key)
+            return
+        }
+        guard engine.attachSubtitle(source.file.url) else {
+            message = "字幕加载失败，请检查文件内容和编码。"
+            return
+        }
+        restoreSubtitle = nil
+        loadingSubtitle = true
+        pendingSubtitle = (source, Set(state.subtitles.map(\.id)), Date().addingTimeInterval(6))
+    }
+
+    private func updateSubtitles(_ next: PlaybackState) {
+        if let source = queuedSubtitle {
+            attach(source)
+            return
+        }
+        guard let pending = pendingSubtitle else { return }
+        // Commit a binding only after the engine actually reports the new track.
+        let added = next.subtitles.filter { !pending.ids.contains($0.id) }
+        if let track = added.first(where: { $0.id == next.subtitleID }) ?? (added.count == 1 ? added.first : nil) {
+            pendingSubtitle = nil
+            loadingSubtitle = false
+            externalTracks[track.id] = pending.source
+            selectSubtitle(track.id)
+            if !isNetwork && pending.source.reference == nil {
+                message = "字幕已加载，但无法保存文件授权，下次需要重新选择。"
+            }
+        } else if Date() >= pending.deadline {
+            pendingSubtitle = nil
+            loadingSubtitle = false
+            message = "未检测到新字幕轨道，请检查字幕格式或恢复播放后重试。"
+        }
+    }
+
+    func showTranscript() {
+        guard let source = activeSubtitle else { return }
+        resumeAfterTranscript = state.phase == .playing ? currentKey : nil
+        if resumeAfterTranscript != nil { pause() }
+        transcript = source
+    }
+
+    func endTranscript() {
+        defer { resumeAfterTranscript = nil }
+        guard let key = resumeAfterTranscript, key == currentKey, foreground, state.phase == .paused else { return }
+        engine.play()
     }
 
     func checkpoint() {
@@ -682,7 +765,13 @@ final class PlayerModel: ObservableObject {
 
     func selectSubtitle(_ id: Int32) {
         restoreSubtitle = nil
-        if sidecars.isEmpty || id == -1 { current?.subtitleID = id }
+        autoRestore = false
+        queuedSubtitle = nil
+        pendingSubtitle = nil
+        loadingSubtitle = false
+        let source = externalTracks[id]
+        current?.externalSubtitle = source?.reference
+        current?.subtitleID = source == nil ? id : nil
         engine.selectSubtitle(id)
         if settings.subtitleDelay != 0 { engine.setDelay(milliseconds: settings.subtitleDelay) }
     }
@@ -734,7 +823,16 @@ final class PlayerModel: ObservableObject {
         playingList = false
         currentKey = nil
         marks = []
-        sidecars.removeAll()
+        discoveryTask?.cancel()
+        discoveryTask = nil
+        autoRestore = false
+        queuedSubtitle = nil
+        subtitleFolder = nil
+        subtitleFiles = []
+        loadingSubtitle = false
+        externalTracks = [:]
+        transcript = nil
+        resumeAfterTranscript = nil
         pendingSeek = nil
         seekRequestedAt = nil
         pendingSubtitle = nil

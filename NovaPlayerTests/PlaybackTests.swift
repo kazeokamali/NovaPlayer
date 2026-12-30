@@ -121,6 +121,53 @@ final class PlaybackTests: XCTestCase {
     }
 
     @MainActor
+    func testRealSubtitleRestoresByFileAndHonorsOff() async throws {
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let engine = VLCEngine()
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        let model = PlayerModel(engine: engine, storage: store)
+        defer {
+            model.close()
+            engine.surface.removeFromSuperview()
+            try? FileManager.default.removeItem(at: store)
+        }
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let subtitle = try XCTUnwrap(Bundle.main.url(forResource: "External", withExtension: "srt"))
+        model.setMode(.restart)
+        model.open(url, as: .video)
+        try await waitFor(engine) { $0.phase == .playing && $0.subtitles.count == 2 && $0.duration > 0 }
+        model.refresh()
+        model.open(subtitle, as: .subtitle)
+        try await waitFor(engine) { _ in model.refresh(); return model.activeSubtitle != nil }
+        XCTAssertEqual(model.activeSubtitle?.name, "External.srt")
+        model.close()
+        let saved = try MediaLibrary.load(from: store)
+        XCTAssertEqual(saved.movies.first?.externalSubtitle, .sample("External.srt"))
+        XCTAssertNil(saved.movies.first?.subtitleID)
+        model.open(url, as: .video)
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.subtitles.count == 3 && model.activeSubtitle?.name == "External.srt"
+        }
+        model.showTranscript()
+        XCTAssertNotNil(model.transcript)
+        model.transcript = nil
+        model.endTranscript()
+        model.selectSubtitle(-1)
+        model.close()
+        model.open(url, as: .video)
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && state.elapsed > 0.5 && state.subtitleID == -1
+        }
+        XCTAssertEqual(model.state.subtitles.count, 2)
+        XCTAssertNil(model.activeSubtitle)
+    }
+
+    @MainActor
     func testLoopbackDirectoryAndHTTPPlayback() async throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
         let ready = expectation(description: "Loopback server listening")
@@ -162,6 +209,67 @@ final class LibraryTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         return dir
+    }
+
+    func testExternalSubtitleFormatsAndSeekDelay() throws {
+        for ext in ["srt", "ass"] {
+            let file = try XCTUnwrap(Bundle.main.url(forResource: "External", withExtension: ext))
+            let cues = try SubtitleCue.read(OpenFile(file))
+            XCTAssertEqual(cues.map(\.start), [0.5, 6])
+            XCTAssertEqual(cues[1].target(delayMS: 300), 6.3, accuracy: 0.001)
+            XCTAssertEqual(cues[0].target(delayMS: -800), 0)
+            XCTAssertTrue(cues[1].text.contains(ext == "srt" ? "第二段" : "TOP 02"))
+        }
+        let vtt = "\u{feff}WEBVTT\r\n\r\nNOTE skip\r\n00:00.000 --> 00:01.000\r\nbad\r\n\r\n" +
+            "id\r\n01:02.125 --> 01:03.400 align:start\r\n<i>A &amp; B</i>\r\n第二行"
+        let cues = try SubtitleCue.parse(vtt, ext: "VTT")
+        XCTAssertEqual(cues, [SubtitleCue(id: 0, start: 62.125, end: 63.4, text: "A & B\n第二行")])
+        let ssa = #"Dialogue: Marked=0,0:00:02.30,0:00:05.00,Default,,0,0,0,,{\i1}你好,\N世界"#
+        XCTAssertEqual(try SubtitleCue.parse(ssa, ext: "ssa").first?.text, "你好,\n世界")
+        XCTAssertThrowsError(try SubtitleCue.parse("1\n00:60:01,000 --> 00:00:05,000\nbad", ext: "srt"))
+        XCTAssertThrowsError(try SubtitleCue.parse("00:04.000 --> 00:03.000\nbad", ext: "vtt"))
+    }
+
+    func testSubtitleDiscoveryRespectsGrantsAndExplicitChoices() throws {
+        let dir = try temporaryDirectory()
+        let sub = dir.appendingPathComponent("第一季")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        for name in ["E01.mkv", "E01.zh-Hans.srt", "E01.en.ASS", "E010.srt", "E01.02.srt", "E01.txt"] {
+            try Data([0]).write(to: sub.appendingPathComponent(name))
+        }
+        let grant = OpenFile(dir)
+        let place = Place(path: dir.path, bookmark: try grant.bookmark())
+        var movie = Movie(key: "test", name: "E01.mkv", location: "第一季", folderID: place.id, relativePath: "第一季/E01.mkv")
+        let video = try XCTUnwrap(grant.child("第一季/E01.mkv"))
+        XCTAssertTrue(SubtitleDiscovery.find(for: movie, video: video, place: nil).names.isEmpty)
+        func discover() -> SubtitleDiscovery { SubtitleDiscovery.find(for: movie, video: video, place: place) }
+        XCTAssertEqual(Set(discover().names), Set(["E01.zh-Hans.srt", "E01.en.ASS"]))
+        XCTAssertNil(discover().restored)
+        try Data([1]).write(to: sub.appendingPathComponent("E01.srt"))
+        XCTAssertEqual(discover().restored?.name, "E01.srt")
+        movie.subtitleID = -1
+        XCTAssertNil(discover().restored)
+        movie.subtitleID = 42
+        XCTAssertNil(discover().restored)
+        movie.subtitleID = nil
+        movie.externalSubtitle = .sibling("E01.en.ASS")
+        XCTAssertEqual(discover().restored?.name, "E01.en.ASS")
+        movie.externalSubtitle = .sibling("gone.srt")
+        XCTAssertTrue(discover().missing)
+        XCTAssertNil(discover().restored)
+        XCTAssertNil(SubtitleReference.sibling("../E01.srt").resolve(in: grant))
+    }
+
+    func testSubtitleBookmarkAndReadLimits() throws {
+        let url = try temporaryDirectory().appendingPathComponent("翻译.srt")
+        let text = "1\n00:00:00,200 --> 00:00:01,000\n你好"
+        try text.write(to: url, atomically: true, encoding: .utf16)
+        let ref = try XCTUnwrap(SubtitleReference.manual(OpenFile(url)))
+        let decoded = try JSONDecoder().decode(SubtitleReference.self, from: JSONEncoder().encode(ref))
+        let file = try XCTUnwrap(decoded.resolve(in: nil))
+        XCTAssertEqual(try SubtitleCue.read(file).first?.text, "你好")
+        try Data(repeating: 65, count: 8 * 1024 * 1024 + 1).write(to: url)
+        XCTAssertThrowsError(try SubtitleCue.read(file))
     }
 
     func testOldLibraryAndPresets() throws {

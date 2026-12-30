@@ -16,10 +16,9 @@ final class VLCEngine: PlaybackEngine {
         let next = margin == 0 ? VLCMediaPlayer() : VLCMediaPlayer(options: ["--sub-margin=\(margin)"])
         next.drawable = surface
         let media = VLCMedia(url: url)
-        if !url.isFileURL {
-            media.addOption("network-caching=1500")
-            media.addOption("no-sub-autodetect-file")
-        }
+        // Let the app match only authorized siblings and restore explicit choices once.
+        media.addOption("no-sub-autodetect-file")
+        if !url.isFileURL { media.addOption("network-caching=1500") }
         next.media = media
         player = next
         started = false

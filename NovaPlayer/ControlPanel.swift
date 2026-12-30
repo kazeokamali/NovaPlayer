@@ -173,9 +173,10 @@ struct ControlPanel: View {
         Button { page = nil; choose(.subtitle) } label: {
             Label("加载外挂字幕", systemImage: "plus.circle").foregroundStyle(.mint)
         }.disabled(!ready)
+        SubtitleActions(model: model).disabled(!ready)
         track("关闭字幕", selected: state.subtitleID < 0) { model.selectSubtitle(-1) }
         ForEach(state.subtitles) { item in
-            track(item.name, selected: state.subtitleID == item.id) { model.selectSubtitle(item.id) }
+            track(model.externalTracks[item.id]?.name ?? item.name, selected: state.subtitleID == item.id) { model.selectSubtitle(item.id) }
         }
         Divider()
         sync(audio: false).disabled(state.subtitles.isEmpty)
