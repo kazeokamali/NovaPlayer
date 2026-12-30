@@ -1,4 +1,6 @@
 import XCTest
+import Network
+import AVFoundation
 import UIKit
 @testable import NovaPlayer
 
@@ -116,6 +118,32 @@ final class PlaybackTests: XCTestCase {
         engine.setFraming(Framing())
         engine.setAudioDelay(milliseconds: 200)
         try await waitFor(engine) { $0.audioDelayMS == 200 }
+    }
+
+    @MainActor
+    func testLoopbackDirectoryAndHTTPPlayback() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        let fixture = try MediaFixture(data: Data(contentsOf: url))
+        defer { fixture.stop() }
+        for _ in 0..<80 {
+            if fixture.listener.port != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let port = try XCTUnwrap(fixture.listener.port)
+        let root = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)/movies/"))
+        let entries = try await DAVClient().list(root)
+        let entry = try XCTUnwrap(entries.first)
+        XCTAssertEqual(entry.name, "Pattern.mp4")
+        let engine = VLCEngine()
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        defer { engine.close(); engine.surface.removeFromSuperview() }
+        engine.open(entry.url)
+        try await waitFor(engine) {
+            $0.phase == .playing && $0.elapsed > 0 && $0.duration >= 11 && $0.audio.count == 1
+        }
     }
 
     @MainActor
@@ -371,6 +399,104 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(model.state.phase, .idle)
     }
 
+    func testNetworkAddressValidationAndAirPlayEligibility() throws {
+        let direct = try NetworkMedia("  HTTPS://nas.local/电影/一.mp4  ")
+        XCTAssertEqual(direct.url.lastPathComponent, "一.mp4")
+        XCTAssertTrue(NetworkMedia.supportsSystemPlayback(direct.url))
+        XCTAssertTrue(NetworkMedia.supportsSystemPlayback(try NetworkMedia("https://example.org/a.m3u8").url))
+        XCTAssertFalse(NetworkMedia.supportsSystemPlayback(try NetworkMedia("rtsp://camera.local/live").url))
+        XCTAssertFalse(NetworkMedia.supportsSystemPlayback(URL(fileURLWithPath: "/A.mkv")))
+        for raw in ["file:///private/file", "ftp://host/movie", "http://", "rtsp://user:pw@host/camera",
+                    "https://host:70000/file", "https://host/file\nextra"] {
+            XCTAssertThrowsError(try NetworkMedia(raw))
+        }
+        XCTAssertThrowsError(try NetworkMedia("rtsp://nas.local/live", kind: .webDAV))
+        XCTAssertThrowsError(try NetworkMedia("http://nas.local/a?key=x", kind: .webDAV))
+        XCTAssertEqual(try NetworkMedia("http://nas.local/a", kind: .webDAV).url.absoluteString, "http://nas.local/a/")
+    }
+
+    func testWebDAVFiltersNonMediaAndForeignLinks() throws {
+        let dir = try NetworkMedia("https://nas.local/video/", kind: .webDAV).url
+        let xml = """
+        <D:multistatus xmlns:D="DAV:">
+          <D:response><D:href>/video/</D:href><D:collection/></D:response>
+          <D:response><D:href>/video/Show%20A</D:href><D:propstat><D:prop><D:resourcetype>
+          <D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+          <D:response><D:href>10.mp4</D:href></D:response>
+          <D:response><D:href>/video/2.mkv</D:href></D:response>
+          <D:response><D:href>/video/2.mkv</D:href></D:response>
+          <D:response><D:href>/video/a.srt</D:href></D:response>
+          <D:response><D:href>https://other.local/video/movie.mp4</D:href></D:response>
+          <D:response><D:href>../escape.mp4</D:href></D:response>
+          <D:response><D:href>/video/a/b.mov</D:href></D:response>
+        </D:multistatus>
+        """
+        let files = try DAVClient.entries(Data(xml.utf8), at: dir)
+        XCTAssertEqual(files.map(\.name), ["Show A", "2.mkv", "10.mp4"])
+        XCTAssertTrue(try XCTUnwrap(files.first).url.hasDirectoryPath)
+        XCTAssertThrowsError(try DAVClient.entries(Data("<html/>".utf8), at: dir))
+        XCTAssertThrowsError(try DAVClient.entries(Data("<!DOCTYPE root><root/>".utf8), at: dir))
+    }
+
+    @MainActor
+    func testStreamIsEphemeralAndFavoritesAreExplicit() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("library.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        let link = try NetworkMedia("https://example.org/movie.mp4?token=temporary-code")
+        XCTAssertFalse(link.canSave)
+        model.favorite(link, name: "Do not save")
+        XCTAssertNil(model.library.networkFavorites)
+        model.openStream(link)
+        engine.state = PlaybackState(phase: .playing, elapsed: 12, duration: 50, canSeek: true)
+        model.refresh()
+        XCTAssertTrue(model.isNetwork)
+        XCTAssertEqual(model.title, "example.org")
+        model.addMark()
+        model.includeCurrent()
+        model.close()
+        XCTAssertTrue(model.playlist.items.isEmpty)
+        XCTAssertTrue(model.library.movies.isEmpty)
+        let address = try NetworkMedia("https://nas.local/media/", kind: .webDAV)
+        model.favorite(address, name: "NAS")
+        model.favorite(address, name: "电影")
+        let loaded = try MediaLibrary.load(from: store)
+        XCTAssertEqual(loaded.networkFavorites?.count, 1)
+        XCTAssertEqual(loaded.networkFavorites?.first?.name, "电影")
+        XCTAssertFalse(try String(contentsOf: store, encoding: .utf8).contains("temporary-code"))
+        model.removeFavorite(try XCTUnwrap(loaded.networkFavorites?.first?.id))
+        XCTAssertEqual(try MediaLibrary.load(from: store).networkFavorites?.count, 0)
+    }
+
+    @MainActor
+    func testNativeHandoffRestoresPausedProgress() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("airplay.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.open(url, as: .video)
+        engine.state = PlaybackState(phase: .paused, elapsed: 4, duration: 12, canSeek: true)
+        model.refresh()
+        model.beginAirPlay()
+        let session = try XCTUnwrap(model.airPlay)
+        await session.prepare()
+        XCTAssertTrue(session.ready)
+        XCTAssertTrue(session.player.allowsExternalPlayback)
+        XCTAssertEqual(try XCTUnwrap(session.elapsed), 4, accuracy: 0.3)
+        _ = await session.player.seek(to: CMTime(seconds: 7, preferredTimescale: 600),
+                                      toleranceBefore: .zero, toleranceAfter: .zero)
+        model.finishAirPlay()
+        XCTAssertNil(model.airPlay)
+        XCTAssertNil(session.player.currentItem)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        model.refresh()
+        XCTAssertEqual(try XCTUnwrap(engine.target), 7, accuracy: 0.3)
+        engine.state.elapsed = 7
+        model.refresh()
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.close()
+    }
+
     func testIdentityAndPersistence() throws {
         var library = MediaLibrary()
         var a = Movie(key: "/a/movie.mp4", name: "movie.mp4", location: "a")
@@ -510,4 +636,62 @@ private final class TestEngine: PlaybackEngine {
     func setFraming(_ framing: Framing) { self.framing = framing }
     func setTextStyle(_ style: TextStyle) -> Bool { text = style; return true }
     func capture(to url: URL, at seconds: Double) async -> Bool { false }
+}
+
+
+// A loopback-only, ephemeral fixture. No media or test traffic leaves the simulator.
+private final class MediaFixture: @unchecked Sendable {
+    let listener: NWListener
+    private let data: Data
+
+    init(data: Data) throws {
+        self.data = data
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: params)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .main)
+            self?.read(connection, prefix: Data())
+        }
+        listener.start(queue: .main)
+    }
+
+    func stop() { listener.cancel() }
+
+    private func read(_ connection: NWConnection, prefix: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] chunk, _, done, error in
+            guard let self, let chunk, error == nil else { connection.cancel(); return }
+            let data = prefix + chunk
+            guard let request = String(data: data, encoding: .utf8), data.count <= 32768 else {
+                connection.cancel()
+                return
+            }
+            if request.contains("\r\n\r\n") {
+                self.serve(connection, request: request)
+            } else if !done {
+                self.read(connection, prefix: data)
+            } else { connection.cancel() }
+        }
+    }
+
+    private func serve(_ connection: NWConnection, request: String) {
+        var status = "200 OK"
+        var type = "video/mp4"
+        var body = data
+        var extra = ""
+        if request.hasPrefix("PROPFIND /movies/ ") {
+            status = "207 Multi-Status"
+            type = "application/xml"
+            body = Data(#"<multistatus xmlns="DAV:"><response><href>/movies/Pattern.mp4</href></response></multistatus>"#.utf8)
+        } else if let range = request.range(of: "Range: bytes=", options: .caseInsensitive),
+                  let start = Int(request[range.upperBound...].prefix(while: \.isNumber)), data.indices.contains(start) {
+            status = "206 Partial Content"
+            extra = "Content-Range: bytes \(start)-\(data.count - 1)/\(data.count)\r\n"
+            body = data.subdata(in: start..<data.count)
+        }
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\n" +
+                     "Accept-Ranges: bytes\r\n\(extra)Connection: close\r\n\r\n"
+        let bytes = Data(header.utf8) + (request.hasPrefix("HEAD ") ? Data() : body)
+        connection.send(content: bytes, completion: .contentProcessed { _ in connection.cancel() })
+    }
 }

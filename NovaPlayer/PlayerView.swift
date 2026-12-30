@@ -47,8 +47,15 @@ struct PlayerView: View {
                     ProgressView("正在打开视频…").padding().background(.ultraThinMaterial, in: .capsule)
                 }
                 if state.phase == .failed {
-                    Text("无法播放，请检查格式和文件访问权限。")
-                        .padding().background(.regularMaterial, in: .rect(cornerRadius: 16))
+                    VStack(spacing: 10) {
+                        Text(model.isNetwork ? "无法播放网络视频，请检查连接和媒体地址。" : "无法播放，请检查格式和文件访问权限。")
+                        if model.isNetwork {
+                            HStack {
+                                Button("重试") { model.toggle() }
+                                Button("其他地址") { model.showNetwork() }
+                            }.buttonStyle(.bordered)
+                        }
+                    }.padding().background(.regularMaterial, in: .rect(cornerRadius: 16))
                 }
                 if panel != nil { ControlPanel(model: model, page: $panel, choose: choose) }
             }
@@ -63,6 +70,12 @@ struct PlayerView: View {
             showControls = true
             scrub = nil
             panel = nil
+        }
+        .sheet(isPresented: $model.presentingNetwork, onDismiss: model.dismissNetwork) {
+            NetworkView(model: model)
+        }
+        .sheet(isPresented: $model.presentingAirPlay, onDismiss: model.finishAirPlay) {
+            if let session = model.airPlay { AirPlayView(session: session) }
         }
         .sheet(item: $model.frame) { frame in
             CapturePreview(frame: frame)
@@ -194,10 +207,15 @@ struct PlayerView: View {
                     revealUnlock()
                 } label: { icon("lock.open", "锁定播放控件") }
                     .disabled(state.phase != .playing)
-                Button { model.capture() } label: {
-                    if model.capturing { ProgressView().frame(width: 44, height: 44) }
-                    else { icon("camera", "视频截图") }
-                }.disabled(model.capturing || (state.phase != .playing && state.phase != .paused))
+                if model.isNetwork {
+                    Button { model.beginAirPlay() } label: { icon("airplayvideo", "投屏") }
+                        .disabled(state.phase != .playing && state.phase != .paused)
+                } else {
+                    Button { model.capture() } label: {
+                        if model.capturing { ProgressView().frame(width: 44, height: 44) }
+                        else { icon("camera", "视频截图") }
+                    }.disabled(model.capturing || (state.phase != .playing && state.phase != .paused))
+                }
                 Button { panel = .sound } label: { icon("slider.horizontal.3", "控制窗口") }
                 Button { panel = .main } label: { icon("ellipsis.circle", "主菜单") }
             }
@@ -222,7 +240,7 @@ struct PlayerView: View {
                         }
                     }
                     .disabled(!state.canSeek).accessibilityLabel("播放位置")
-                    Text(PlaybackState.clock(state.duration))
+                    Text(model.isNetwork && state.duration <= 0 ? "网络流" : PlaybackState.clock(state.duration))
                 }.font(.caption.monospacedDigit())
                 HStack(spacing: 0) {
                     Button { model.toggle() } label: {

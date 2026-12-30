@@ -31,6 +31,12 @@ final class PlayerModel: ObservableObject {
     @Published var pending: PendingMovie?
     @Published var missing: Movie?
     @Published var message: String?
+    @Published var presentingNetwork = false
+    @Published var presentingAirPlay = false
+    @Published private(set) var airPlay: AirPlaySession?
+    private var returnAfterNetwork: String?
+    var isNetwork: Bool { video?.url.isFileURL == false }
+    var supportsAirPlay: Bool { video.map { NetworkMedia.supportsSystemPlayback($0.url) } ?? false }
     @Published var settings = PlaybackSettings() {
         didSet {
             guard video != nil, !restoring, settings != oldValue else { return }
@@ -85,6 +91,76 @@ final class PlayerModel: ObservableObject {
         guard saveEnabled else { return }
         do { try library.save(to: storage) }
         catch { message = "无法保存资料库，请检查设备存储空间。" }
+    }
+
+    func showNetwork() {
+        returnAfterNetwork = state.phase == .playing ? currentKey : nil
+        if returnAfterNetwork != nil { pause() }
+        presentingNetwork = true
+    }
+
+    func dismissNetwork() {
+        defer { returnAfterNetwork = nil }
+        guard let key = returnAfterNetwork, key == currentKey, foreground, state.phase == .paused else { return }
+        engine.play()
+    }
+
+    func favorite(_ source: NetworkMedia, name: String) {
+        guard source.canSave else { return }
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var entries = library.networkFavorites ?? []
+        entries.removeAll { $0.url == source.url && $0.kind == source.kind }
+        entries.insert(NetworkFavorite(name: label.isEmpty ? source.displayName : label,
+                                       url: source.url, kind: source.kind), at: 0)
+        library.networkFavorites = entries
+        save()
+    }
+
+    func removeFavorite(_ id: UUID) {
+        library.networkFavorites?.removeAll { $0.id == id }
+        save()
+    }
+
+    func openStream(_ source: NetworkMedia) {
+        guard source.kind == .stream else { return }
+        returnAfterNetwork = nil
+        // The URL can contain temporary credentials. Keep it only in this playback session.
+        let movie = Movie(key: "network:" + UUID().uuidString, name: source.displayName,
+                          location: source.url.host ?? "网络")
+        start(PendingMovie(file: OpenFile(source.url), movie: movie), resume: false)
+    }
+
+    func beginAirPlay() {
+        guard airPlay == nil, let video, state.phase == .playing || state.phase == .paused else { return }
+        guard supportsAirPlay else {
+            message = "这个格式请用屏幕镜像。让 iPhone 和电视连接同一 Wi-Fi，在控制中心点「屏幕镜像」，选择电视后回到这里播放。"
+            return
+        }
+        let playing = state.phase == .playing
+        let position = state.canSeek ? state.elapsed : 0
+        checkpoint()
+        setLoop(false)
+        airPlay = AirPlaySession(file: video, position: position, playing: playing)
+        // Keep the file grant, but release VLC's decoder and network connection.
+        engine.close()
+        state.phase = .paused
+        presentingAirPlay = true
+    }
+
+    func finishAirPlay() {
+        guard let session = airPlay else { return }
+        let elapsed = session.elapsed ?? session.origin
+        let continuePlaying = session.ready && session.failure == nil ? session.player.rate > 0 : session.wasPlaying
+        session.stop()
+        airPlay = nil
+        presentingAirPlay = false
+        if !foreground {
+            state.elapsed = elapsed
+            checkpoint()
+        }
+        let target = state.canSeek ? min(elapsed, max(0, state.duration - 0.25)) : 0
+        restart(at: target)
+        pauseAfterSeek = !foreground || !continuePlaying
     }
 
     func setMode(_ mode: ResumeMode) {
@@ -171,13 +247,14 @@ final class PlayerModel: ObservableObject {
     func clearPlaylist() { commitList(Playlist(order: playlist.order)) }
 
     func enqueue(_ movie: Movie) {
+        guard !movie.key.hasPrefix("network:") else { return }
         var list = playlist
         list.append([PlaylistItem(movie)])
         commitList(list)
     }
 
     func includeCurrent() {
-        guard let current else { return }
+        guard !isNetwork, let current else { return }
         enqueue(current)
         playingList = true
     }
@@ -251,7 +328,10 @@ final class PlayerModel: ObservableObject {
         if !value {
             openGeneration += 1
             busy = false
-            pause()
+            if let airPlay {
+                airPlay.player.pause()
+                if let elapsed = airPlay.elapsed { state.elapsed = elapsed; checkpoint() }
+            } else { pause() }
         }
     }
 
@@ -415,7 +495,7 @@ final class PlayerModel: ObservableObject {
         } catch { message = "音频会话启动失败，可能无法输出声音。" }
         state.phase = .loading
         engine.open(request.file.url, margin: settings.text.position.margin)
-        Cover.generate(for: request.movie.id, file: request.file)
+        if request.file.url.isFileURL { Cover.generate(for: request.movie.id, file: request.file) }
     }
 
     private func applySettings(after old: PlaybackSettings?) {
@@ -500,7 +580,7 @@ final class PlayerModel: ObservableObject {
     }
 
     func capture() {
-        guard !capturing, frame == nil, state.phase == .playing || state.phase == .paused else { return }
+        guard !isNetwork, !capturing, frame == nil, state.phase == .playing || state.phase == .paused else { return }
         let url = CapturedFrame.destination()
         let time = state.elapsed
         guard let video else { return }
@@ -523,7 +603,7 @@ final class PlayerModel: ObservableObject {
     }
 
     func refresh(allowAdvance: Bool = true) {
-        guard video != nil else { return }
+        guard airPlay == nil, video != nil else { return }
         let next = engine.snapshot()
         let changed = state.phase != next.phase
         if next != state { state = next }
@@ -576,7 +656,7 @@ final class PlayerModel: ObservableObject {
     }
 
     func checkpoint() {
-        guard var movie = current, pendingSeek == nil, state.duration > 0 || movie.duration > 0,
+        guard !isNetwork, var movie = current, pendingSeek == nil, state.duration > 0 || movie.duration > 0,
               state.phase == .playing || state.phase == .paused || state.phase == .ended else { return }
         movie.settings = settings
         if let old = library.movies.first(where: { $0.id == movie.id }), old.key != movie.key,
@@ -641,7 +721,12 @@ final class PlayerModel: ObservableObject {
         openGeneration += 1
         busy = false
         guard video != nil else { return }
-        refresh(allowAdvance: false)
+        if let airPlay {
+            if let elapsed = airPlay.elapsed { state.elapsed = elapsed }
+            airPlay.stop()
+            self.airPlay = nil
+            presentingAirPlay = false
+        } else { refresh(allowAdvance: false) }
         checkpoint()
         engine.close()
         video = nil

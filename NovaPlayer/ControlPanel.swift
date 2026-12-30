@@ -112,11 +112,16 @@ struct ControlPanel: View {
 
     private var mainMenu: some View {
         VStack(spacing: 4) {
+            row("投屏", "airplayvideo", model.supportsAirPlay ? "AirPlay" : "屏幕镜像指南") {
+                page = nil
+                model.beginAirPlay()
+            }.disabled(!ready || model.capturing)
+            row("网络播放", "globe", "直链与 WebDAV") { page = nil; model.showNetwork() }
             row("播放列表", PanelPage.playlist.icon, "\(model.playlist.items.count) 部") { page = .playlist }
             row("章节与书签", PanelPage.points.icon, "\(model.marks.count) 个书签") { page = .points }
             row("打开视频", "folder") { page = nil; choose(.video) }
             row("视频截图", "camera", "原尺寸 PNG") { page = nil; model.capture() }
-                .disabled(!ready || model.capturing)
+                .disabled(!ready || model.capturing || model.isNetwork)
             row("最近播放与位置", "clock.arrow.circlepath") { page = nil; model.close() }
             Divider()
             ForEach(tabs, id: \.self) { tab in
@@ -129,7 +134,7 @@ struct ControlPanel: View {
                 model.saveDefaults()
                 stored = true
             }.disabled(!ready)
-            Text("自动记住本片的调节。默认设置仅将音效、画面色彩和文字样式应用到新视频。")
+            Text(model.isNetwork ? "网络视频仅在本次播放保留书签和进度。截图仅用于本地视频。" : "自动记住本片的调节。默认设置仅将音效、画面色彩和文字样式应用到新视频。")
                 .font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
         }
     }
@@ -251,7 +256,7 @@ struct ControlPanel: View {
         Text(model.title).font(.headline).textSelection(.enabled)
         Label(model.location, systemImage: "folder").foregroundStyle(.secondary)
         Divider()
-        LabeledContent("时长", value: PlaybackState.clock(state.duration))
+        LabeledContent("时长", value: model.isNetwork && state.duration <= 0 ? "未知或直播" : PlaybackState.clock(state.duration))
         LabeledContent("音轨", value: "\(state.audio.count)")
         LabeledContent("字幕轨道", value: "\(state.subtitles.count)")
         LabeledContent("播放内核", value: "MobileVLCKit 3.7.5")

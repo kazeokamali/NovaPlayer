@@ -26,7 +26,7 @@ struct PlaylistView: View {
                         .font(.subheadline).foregroundStyle(.mint)
                 }
             }.frame(minHeight: 40)
-            if model.currentKey != nil {
+            if model.currentKey != nil && !model.isNetwork {
                 if model.listIndex == nil || !model.playingList {
                     Button { model.includeCurrent() } label: {
                         Label(model.listIndex == nil ? "将当前视频加入列表" : "从当前视频开始连播",
@@ -124,7 +124,8 @@ struct NavigationPointsView: View {
                 Label("在 \(PlaybackState.clock(model.state.elapsed)) 添加书签", systemImage: "bookmark.fill")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }.buttonStyle(.borderedProminent).foregroundStyle(.black).disabled(!model.state.canSeek)
-            Text("我的书签").font(.headline)
+            Text(model.isNetwork ? "本次播放的书签" : "我的书签").font(.headline)
+            if model.isNetwork { Text("退出此网络视频后将清除书签。").font(.caption).foregroundStyle(.secondary) }
             if model.marks.isEmpty {
                 Text("标记想重看的片段，可以为书签命名。").font(.footnote).foregroundStyle(.secondary)
             }

@@ -54,6 +54,7 @@ struct MediaLibrary: Codable {
     var mode: ResumeMode = .ask
     var defaults: PlaybackSettings?
     var playlist: Playlist?
+    var networkFavorites: [NetworkFavorite]?
 
     var orderedPlaces: [Place] {
         places.sorted { a, b in a.pinned == b.pinned ? a.visited > b.visited : a.pinned }
@@ -115,7 +116,7 @@ final class OpenFile {
     init(_ url: URL, parent: OpenFile? = nil) {
         self.url = url
         self.parent = parent
-        scoped = url.startAccessingSecurityScopedResource()
+        scoped = url.isFileURL && url.startAccessingSecurityScopedResource()
     }
 
     deinit {

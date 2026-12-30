@@ -121,11 +121,17 @@ struct LibraryView: View {
                     Label("添加文件夹", systemImage: "folder.badge.plus").frame(maxWidth: .infinity, minHeight: 34)
                 }.buttonStyle(.bordered)
             }.font(.subheadline.weight(.semibold)).minimumScaleFactor(0.8)
-            Menu {
-                Button("MKV · 双音轨与中英字幕") { sample("Tracks", "mkv") }
-                Button("MP4 · 单音轨") { sample("Pattern", "mp4") }
-            } label: {
-                Label("播放测试片", systemImage: "film").font(.subheadline).frame(minHeight: 36)
+            HStack {
+                Button { model.showNetwork() } label: {
+                    Label("网络播放", systemImage: "globe").font(.subheadline.bold()).frame(minHeight: 40)
+                }
+                Spacer()
+                Menu {
+                    Button("MKV · 双音轨与中英字幕") { sample("Tracks", "mkv") }
+                    Button("MP4 · 单音轨") { sample("Pattern", "mp4") }
+                } label: {
+                    Label("播放测试片", systemImage: "film").font(.subheadline).frame(minHeight: 40)
+                }
             }
         }
     }

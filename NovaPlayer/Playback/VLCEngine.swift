@@ -15,7 +15,12 @@ final class VLCEngine: PlaybackEngine {
         close()
         let next = margin == 0 ? VLCMediaPlayer() : VLCMediaPlayer(options: ["--sub-margin=\(margin)"])
         next.drawable = surface
-        next.media = VLCMedia(url: url)
+        let media = VLCMedia(url: url)
+        if !url.isFileURL {
+            media.addOption("network-caching=1500")
+            media.addOption("no-sub-autodetect-file")
+        }
+        next.media = media
         player = next
         started = false
         chapters = []
