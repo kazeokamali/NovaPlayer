@@ -25,6 +25,7 @@ struct ControlPanel: View {
     @Binding var page: PanelPage?
     let choose: (ImportKind) -> Void
     @State private var pinned = false
+    @State private var stored = false
 
     private var tabs: [PanelPage] { [.sound, .video, .subtitle, .playback] }
     private var state: PlaybackState { model.state }
@@ -55,7 +56,7 @@ struct ControlPanel: View {
                             case nil: EmptyView()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.scrollIndicators(.automatic)
+                    }.scrollIndicators(.automatic).id(page)
                 }
                 .padding(16)
                 .frame(width: wide ? min(350, proxy.size.width * 0.53) : proxy.size.width,
@@ -64,6 +65,7 @@ struct ControlPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12)))
             }
         }.foregroundStyle(.white)
+        .onChange(of: model.settings) { _, _ in stored = false }
     }
 
     private var header: some View {
@@ -103,6 +105,8 @@ struct ControlPanel: View {
     private var mainMenu: some View {
         VStack(spacing: 4) {
             row("打开视频", "folder") { page = nil; choose(.video) }
+            row("视频截图", "camera", "原尺寸 PNG") { page = nil; model.capture() }
+                .disabled(!ready || model.capturing)
             row("最近播放与位置", "clock.arrow.circlepath") { page = nil; model.close() }
             Divider()
             ForEach(tabs, id: \.self) { tab in
@@ -110,15 +114,22 @@ struct ControlPanel: View {
             }
             Divider()
             row("媒体信息", PanelPage.info.icon) { page = .info }
+            Divider()
+            row(stored ? "已保存为默认" : "设为默认", stored ? "checkmark.circle" : "square.and.arrow.down") {
+                model.saveDefaults()
+                stored = true
+            }.disabled(!ready)
+            Text("自动记住本片的调节。默认设置仅将音效、画面色彩和文字样式应用到新视频。")
+                .font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
         }
     }
 
     private func detail(_ tab: PanelPage) -> String {
         switch tab {
         case .sound: "\(state.audio.count) 条音轨"
-        case .video: "亮度与色彩"
+        case .video: "构图与色彩"
         case .subtitle: state.subtitleID == -1 ? "关闭" : "同步与轨道"
-        case .playback: "\(String(format: "%g", model.rate))×"
+        case .playback: model.loop.enabled ? "A–B 循环" : "\(String(format: "%g", model.rate))×"
         default: ""
         }
     }
@@ -134,6 +145,7 @@ struct ControlPanel: View {
     }
 
     @ViewBuilder private var sound: some View {
+        EqualizerView(eq: $model.settings.equalizer).disabled(!ready)
         if state.audio.isEmpty { Text("没有可用音轨").foregroundStyle(.secondary) }
         ForEach(state.audio) { item in
             track(item.name, selected: state.audioID == item.id) { model.selectAudio(item.id) }
@@ -152,6 +164,8 @@ struct ControlPanel: View {
         }
         Divider()
         sync(audio: false).disabled(state.subtitles.isEmpty)
+        Divider()
+        SubtitleAppearance(style: $model.settings.text, canReload: state.canSeek).disabled(!ready)
     }
 
     private func sync(audio: Bool) -> some View {
@@ -171,17 +185,20 @@ struct ControlPanel: View {
     }
 
     private func adjust(_ audio: Bool, _ value: Int) {
-        if audio { model.engine.setAudioDelay(milliseconds: value) }
-        else { model.engine.setDelay(milliseconds: value) }
+        let delay = min(60_000, max(-60_000, value))
+        if audio { model.settings.audioDelay = delay }
+        else { model.settings.subtitleDelay = delay }
         model.refresh()
     }
 
     private var video: some View {
         VStack(spacing: 10) {
+            FramingView(framing: $model.settings.framing)
+            Divider()
             slider("画面亮度", \.brightness)
             slider("对比度", \.contrast)
             slider("饱和度", \.saturation)
-            Button("恢复原画") { model.picture = Picture(); model.engine.setPicture(model.picture) }
+            Button("恢复原画") { model.settings.picture = Picture() }
                 .buttonStyle(.bordered)
         }.disabled(!ready)
     }
@@ -191,16 +208,16 @@ struct ControlPanel: View {
             HStack {
                 Text(name)
                 Spacer()
-                Text("\(Int((model.picture[keyPath: key] * 100).rounded()))%").monospacedDigit()
+                Text("\(Int((model.settings.picture[keyPath: key] * 100).rounded()))%").monospacedDigit()
             }
-            Slider(value: Binding(get: { model.picture[keyPath: key] }, set: { value in
-                model.picture[keyPath: key] = value
-                model.engine.setPicture(model.picture)
+            Slider(value: Binding(get: { model.settings.picture[keyPath: key] }, set: { value in
+                model.settings.picture[keyPath: key] = value
             }), in: 0...2, step: 0.01).accessibilityLabel(name)
         }
     }
 
     @ViewBuilder private var playback: some View {
+        LoopView(model: model).disabled(!state.canSeek)
         Text("播放速度").font(.subheadline)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) {
             ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
@@ -209,6 +226,7 @@ struct ControlPanel: View {
             }
         }.disabled(!ready)
         Button("从头播放", systemImage: "backward.end.fill") {
+            model.setLoop(false)
             if state.phase == .ended { model.toggle() }
             else { model.seek(0); if state.phase == .paused { model.toggle() } }
         }.disabled(!state.canSeek && state.phase != .ended)

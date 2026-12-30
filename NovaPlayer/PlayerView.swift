@@ -17,10 +17,18 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            Surface(view: model.engine.surface)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation { showControls.toggle() } }
+            GeometryReader { geo in
+                let framing = model.settings.framing
+                let swapped = framing.turns % 2 != 0
+                Surface(view: model.engine.surface)
+                    .frame(width: swapped ? geo.size.height : geo.size.width,
+                           height: swapped ? geo.size.width : geo.size.height)
+                    .rotationEffect(.degrees(Double(framing.turns * 90)))
+                    .scaleEffect(x: framing.mirror ? -1 : 1, y: 1)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+            .ignoresSafeArea().contentShape(Rectangle())
+            .onTapGesture { withAnimation { showControls.toggle() } }
             if !active {
                 LibraryView(model: model, choose: choose)
             } else {
@@ -47,12 +55,16 @@ struct PlayerView: View {
             scrub = nil
             panel = nil
         }
+        .sheet(item: $model.frame) { frame in
+            CapturePreview(frame: frame)
+                .onDisappear { try? FileManager.default.removeItem(at: frame.url) }
+        }
         .statusBarHidden(active && !showControls && state.phase == .playing)
         .task(id: active) {
             guard active else { return }
             while !Task.isCancelled {
                 model.refresh()
-                try? await Task.sleep(for: .milliseconds(250))
+                try? await Task.sleep(for: .milliseconds(model.loop.enabled ? 80 : 250))
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -126,6 +138,10 @@ struct PlayerView: View {
                 Button { scrub = nil; model.close() } label: { icon("xmark", "关闭视频") }
                 Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
+                Button { model.capture() } label: {
+                    if model.capturing { ProgressView().frame(width: 44, height: 44) }
+                    else { icon("camera", "视频截图") }
+                }.disabled(model.capturing || (state.phase != .playing && state.phase != .paused))
                 Button { panel = .sound } label: { icon("slider.horizontal.3", "控制窗口") }
                 Button { panel = .main } label: { icon("ellipsis.circle", "主菜单") }
             }
@@ -133,6 +149,11 @@ struct PlayerView: View {
             .background(LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
             Spacer()
             VStack(spacing: 4) {
+                if model.loop.enabled {
+                    Button("A–B 循环中 · 点击退出") { model.setLoop(false) }
+                        .font(.caption.bold()).foregroundStyle(.mint).padding(6)
+                        .background(.black.opacity(0.65), in: .capsule)
+                }
                 HStack {
                     Text(PlaybackState.clock(scrub ?? state.elapsed))
                     Slider(value: Binding(

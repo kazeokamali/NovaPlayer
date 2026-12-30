@@ -8,9 +8,9 @@ final class VLCEngine: PlaybackEngine {
     private var openedAt = Date()
     private var started = false
 
-    func open(_ url: URL) {
+    func open(_ url: URL, margin: Int) {
         close()
-        let next = VLCMediaPlayer()
+        let next = margin == 0 ? VLCMediaPlayer() : VLCMediaPlayer(options: ["--sub-margin=\(margin)"])
         next.drawable = surface
         next.media = VLCMedia(url: url)
         player = next
@@ -83,5 +83,36 @@ final class VLCEngine: PlaybackEngine {
         filter.contrast.value = NSNumber(value: picture.contrast)
         filter.saturation.value = NSNumber(value: picture.saturation)
         filter.isEnabled = picture != Picture()
+    }
+
+    func setEqualizer(_ settings: EqualizerSettings) {
+        guard let player else { return }
+        guard settings.enabled else { player.equalizer = nil; return }
+        let eq = player.equalizer ?? VLCAudioEqualizer()
+        if eq.preAmplification != settings.preamp { eq.preAmplification = settings.preamp }
+        for (band, gain) in zip(eq.bands, settings.gains) where band.amplification != gain {
+            band.amplification = gain
+        }
+        if player.equalizer == nil { player.equalizer = eq }
+    }
+
+    func setFraming(_ framing: Framing) {
+        guard let player else { return }
+        // Both setters copy their input synchronously in libVLC.
+        let aspect = framing.aspect == .original ? nil : strdup(framing.aspect.rawValue)
+        let crop = framing.crop == .original ? nil : strdup(framing.crop.rawValue)
+        defer { free(aspect); free(crop) }
+        player.videoAspectRatio = aspect
+        player.videoCropGeometry = crop
+    }
+
+    func setTextStyle(_ style: TextStyle) -> Bool {
+        guard let player else { return false }
+        return NovaSetTextStyle(player, style.font.family, style.divisor, style.ink.rgb, style.bold)
+    }
+
+    func capture(to url: URL) -> Bool {
+        guard let player, player.hasVideoOut else { return false }
+        return NovaCaptureFrame(player, url.path)
     }
 }

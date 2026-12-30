@@ -30,7 +30,24 @@ final class PlayerModel: ObservableObject {
     @Published var pending: PendingMovie?
     @Published var missing: Movie?
     @Published var message: String?
-    @Published var picture = Picture()
+    @Published var settings = PlaybackSettings() {
+        didSet {
+            guard video != nil, !restoring, settings != oldValue else { return }
+            if settings.text.position != oldValue.text.position {
+                reopenForMargin()
+            } else {
+                applySettings(after: oldValue)
+            }
+        }
+    }
+    @Published private(set) var loop = LoopRange()
+    @Published private(set) var capturing = false
+    @Published var frame: CapturedFrame?
+    private var captureTask: Task<Void, Never>?
+    private var restoring = false
+    private var pauseAfterSeek = false
+    private var loopSeekAt: Date?
+    private var styleAvailable = true
     @Published private(set) var rate: Float = 1
 
     private let storage: URL
@@ -218,6 +235,8 @@ final class PlayerModel: ObservableObject {
         pendingSeek = resume ? request.movie.resumeTime : nil
         restoreAudio = request.movie.audioID
         restoreSubtitle = request.movie.subtitleID
+        restoring = true
+        settings = request.movie.settings ?? library.defaults ?? PlaybackSettings()
         rate = request.movie.rate
         restoreRate = rate != 1
         lastSave = .distantPast
@@ -227,8 +246,110 @@ final class PlayerModel: ObservableObject {
             try session.setActive(true)
         } catch { message = "音频会话启动失败，可能无法输出声音。" }
         state.phase = .loading
-        engine.open(request.file.url)
+        engine.open(request.file.url, margin: settings.text.position.margin)
         Cover.generate(for: request.movie.id, file: request.file)
+    }
+
+    private func applySettings(after old: PlaybackSettings?) {
+        if (old?.picture ?? Picture()) != settings.picture { engine.setPicture(settings.picture) }
+        if old?.equalizer != settings.equalizer { engine.setEqualizer(settings.equalizer) }
+        if (old?.framing ?? Framing()) != settings.framing { engine.setFraming(settings.framing) }
+        if old?.text != settings.text {
+            if !engine.setTextStyle(settings.text), styleAvailable {
+                styleAvailable = false
+                message = "当前播放内核无法更改文字字幕样式。"
+            }
+        }
+        if old?.subtitleDelay != settings.subtitleDelay { engine.setDelay(milliseconds: settings.subtitleDelay) }
+        if old?.audioDelay != settings.audioDelay { engine.setAudioDelay(milliseconds: settings.audioDelay) }
+    }
+
+    func saveDefaults() {
+        library.defaults = settings.defaultsForOtherVideos
+        save()
+    }
+
+    private func reopenForMargin() {
+        guard video != nil else { return }
+        let wasPaused = state.phase == .paused
+        let position = pendingSeek ?? state.elapsed
+        restart(at: position)
+        pauseAfterSeek = wasPaused
+    }
+
+    private func restart(at position: Double) {
+        guard let video else { return }
+        pendingSeek = position > 0.1 ? position : nil
+        seekRequestedAt = nil
+        pauseAfterSeek = false
+        restoreAudio = current?.audioID
+        restoreSubtitle = sidecars.isEmpty ? current?.subtitleID : state.subtitleID
+        restoreRate = rate != 1
+        restoring = true
+        state = PlaybackState(phase: .loading)
+        engine.open(video.url, margin: settings.text.position.margin)
+        for file in sidecars { _ = engine.attachSubtitle(file.url) }
+    }
+
+    func markA() {
+        guard state.canSeek else { return }
+        loop.markStart(state.elapsed)
+        loopSeekAt = nil
+    }
+
+    func markB() {
+        guard state.canSeek else { return }
+        guard loop.markEnd(state.elapsed) else {
+            message = "请先设 A 点，再选择至少 1 秒之后的位置作为 B 点。"
+            return
+        }
+        setLoop(true)
+    }
+
+    func setLoop(_ enabled: Bool) {
+        loop.enabled = enabled && loop.complete
+        loopSeekAt = nil
+        if loop.enabled, let a = loop.a {
+            seek(a)
+            loopSeekAt = Date()
+        }
+    }
+
+    func clearLoop() { loop = LoopRange(); loopSeekAt = nil }
+
+    private func repeatIfNeeded(_ next: PlaybackState) -> Bool {
+        guard loop.enabled, pendingSeek == nil else { return false }
+        if let jump = loopSeekAt {
+            if let a = loop.a, let b = loop.b, next.elapsed >= a - 0.35, next.elapsed < b {
+                loopSeekAt = nil
+            } else if Date().timeIntervalSince(jump) < 1.2 && next.phase != .ended { return true }
+        }
+        guard let target = loop.restartTime(next) else { return false }
+        if next.phase == .ended { restart(at: target) }
+        else { engine.seek(seconds: target) }
+        loopSeekAt = Date()
+        return true
+    }
+
+    func capture() {
+        guard !capturing, frame == nil, state.phase == .playing || state.phase == .paused else { return }
+        let url = CapturedFrame.destination()
+        let time = state.elapsed
+        guard engine.capture(to: url) else {
+            message = "当前还没有可截取的画面，请在视频显示后重试。"
+            return
+        }
+        capturing = true
+        captureTask = Task { [weak self] in
+            let result = await CapturedFrame.read(url, time: time)
+            guard !Task.isCancelled, let self else {
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
+            self.capturing = false
+            if let result { self.frame = result }
+            else { self.message = "没有收到完整视频帧，请恢复播放后重试。" }
+        }
     }
 
     func refresh() {
@@ -236,7 +357,12 @@ final class PlayerModel: ObservableObject {
         let next = engine.snapshot()
         let changed = state.phase != next.phase
         if next != state { state = next }
+        if repeatIfNeeded(next) { return }
         if next.phase == .playing || next.phase == .paused {
+            if restoring {
+                restoring = false
+                applySettings(after: nil)
+            }
             if restoreRate { engine.setRate(rate); restoreRate = false }
             if let id = restoreAudio, next.audio.contains(where: { $0.id == id }) { selectAudio(id) }
             if let id = restoreSubtitle, !next.subtitles.isEmpty,
@@ -248,7 +374,7 @@ final class PlayerModel: ObservableObject {
                         seekRequestedAt = Date()
                         return
                     }
-                    if abs(next.elapsed - target) < 3 {
+                    if abs(next.elapsed - target) < min(3, max(0.4, target / 2)) {
                         pendingSeek = nil
                         seekRequestedAt = nil
                     }
@@ -260,6 +386,10 @@ final class PlayerModel: ObservableObject {
                         message = "无法跳转到上次位置，将从当前位置播放。"
                     } else { return }
                 }
+            }
+            if pauseAfterSeek && pendingSeek == nil {
+                pauseAfterSeek = false
+                if next.phase == .playing { engine.pause() }
             }
         }
         if (changed && (next.phase == .paused || next.phase == .ended)) ||
@@ -277,6 +407,7 @@ final class PlayerModel: ObservableObject {
     func checkpoint() {
         guard var movie = current, pendingSeek == nil, state.duration > 0 || movie.duration > 0,
               state.phase == .playing || state.phase == .paused || state.phase == .ended else { return }
+        movie.settings = settings
         movie.record(state)
         movie.lastPlayed = Date()
         current = movie
@@ -289,12 +420,14 @@ final class PlayerModel: ObservableObject {
         restoreAudio = nil
         current?.audioID = id
         engine.selectAudio(id)
+        if settings.audioDelay != 0 { engine.setAudioDelay(milliseconds: settings.audioDelay) }
     }
 
     func selectSubtitle(_ id: Int32) {
         restoreSubtitle = nil
         if sidecars.isEmpty || id == -1 { current?.subtitleID = id }
         engine.selectSubtitle(id)
+        if settings.subtitleDelay != 0 { engine.setDelay(milliseconds: settings.subtitleDelay) }
     }
 
     func setRate(_ value: Float) {
@@ -304,6 +437,7 @@ final class PlayerModel: ObservableObject {
     }
 
     func seek(_ seconds: Double) {
+        if loop.enabled, let a = loop.a, let b = loop.b, seconds < a || seconds >= b { setLoop(false) }
         pendingSeek = nil
         seekRequestedAt = nil
         engine.seek(seconds: seconds)
@@ -321,16 +455,7 @@ final class PlayerModel: ObservableObject {
         case .playing: pause()
         case .paused: engine.play()
         case .ended, .failed:
-            guard let video else { return }
-            pendingSeek = nil
-            seekRequestedAt = nil
-            restoreAudio = current?.audioID
-            restoreSubtitle = current?.subtitleID
-            restoreRate = rate != 1
-            picture = Picture()
-            state = PlaybackState(phase: .loading)
-            engine.open(video.url)
-            for file in sidecars { _ = engine.attachSubtitle(file.url) }
+            restart(at: loop.enabled ? (loop.a ?? 0) : 0)
         default: break
         }
     }
@@ -346,7 +471,13 @@ final class PlayerModel: ObservableObject {
         pendingSeek = nil
         seekRequestedAt = nil
         pendingSubtitle = nil
-        picture = Picture()
+        captureTask?.cancel()
+        captureTask = nil
+        capturing = false
+        clearLoop()
+        restoring = false
+        pauseAfterSeek = false
+        settings = PlaybackSettings()
         title = ""
         state = PlaybackState()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

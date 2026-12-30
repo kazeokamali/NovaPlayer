@@ -21,6 +21,7 @@ struct Movie: Codable, Identifiable {
     var audioID: Int32?
     var subtitleID: Int32?
     var rate: Float = 1
+    var settings: PlaybackSettings?
 
     var sample: Bool { key.hasPrefix("sample:") }
     var resumeTime: Double? {
@@ -50,6 +51,7 @@ struct MediaLibrary: Codable {
     var movies: [Movie] = []
     var places: [Place] = []
     var mode: ResumeMode = .ask
+    var defaults: PlaybackSettings?
 
     var orderedPlaces: [Place] {
         places.sorted { a, b in a.pinned == b.pinned ? a.visited > b.visited : a.pinned }

@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-struct Picture: Equatable {
+struct Picture: Equatable, Codable {
     var brightness: Float = 1
     var contrast: Float = 1
     var saturation: Float = 1
@@ -51,7 +51,7 @@ struct PlaybackState: Equatable {
 @MainActor
 protocol PlaybackEngine: AnyObject {
     var surface: UIView { get }
-    func open(_ url: URL)
+    func open(_ url: URL, margin: Int)
     func close()
     func snapshot() -> PlaybackState
     func play()
@@ -64,4 +64,12 @@ protocol PlaybackEngine: AnyObject {
     func setAudioDelay(milliseconds: Int)
     func setRate(_ rate: Float)
     func setPicture(_ picture: Picture)
+    func setEqualizer(_ settings: EqualizerSettings)
+    func setFraming(_ framing: Framing)
+    func setTextStyle(_ style: TextStyle) -> Bool
+    func capture(to url: URL) -> Bool
+}
+
+extension PlaybackEngine {
+    func open(_ url: URL) { open(url, margin: 0) }
 }

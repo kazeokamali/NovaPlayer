@@ -68,6 +68,42 @@ final class PlaybackTests: XCTestCase {
     }
 
     @MainActor
+    func testVLCOriginalFrameAndAdjustments() async throws {
+        let engine = VLCEngine()
+        let destination = CapturedFrame.destination()
+        XCTAssertFalse(engine.capture(to: destination))
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        defer {
+            engine.close()
+            engine.surface.removeFromSuperview()
+            try? FileManager.default.removeItem(at: destination)
+        }
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        engine.open(url, margin: TextStyle.Position.raised.margin)
+        try await waitFor(engine) { $0.phase == .playing && $0.elapsed > 0.5 && !$0.subtitles.isEmpty }
+        var eq = EqualizerSettings()
+        eq.apply(.speech)
+        engine.setEqualizer(eq)
+        eq.gains[2] = 2
+        engine.setEqualizer(eq)
+        engine.setEqualizer(EqualizerSettings())
+        XCTAssertTrue(engine.setTextStyle(TextStyle(font: .song, ink: .yellow, bold: true)))
+        XCTAssertTrue(engine.capture(to: destination))
+        let image = await CapturedFrame.read(destination, time: engine.snapshot().elapsed)
+        let frame = try XCTUnwrap(image)
+        XCTAssertEqual(frame.width, 640)
+        XCTAssertEqual(frame.height, 360)
+        XCTAssertNotNil(UIImage(contentsOfFile: frame.url.path))
+        engine.setFraming(Framing(aspect: .classic, crop: .square))
+        engine.setFraming(Framing())
+        engine.setAudioDelay(milliseconds: 200)
+        try await waitFor(engine) { $0.audioDelayMS == 200 }
+    }
+
+    @MainActor
     private func waitFor(_ engine: VLCEngine, file: StaticString = #filePath, line: UInt = #line,
                          condition: (PlaybackState) -> Bool) async throws {
         for _ in 0..<80 {
@@ -86,6 +122,102 @@ final class LibraryTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         return dir
+    }
+
+    func testOldLibraryAndPresets() throws {
+        let old = """
+        {"mode":"每次询问","places":[],"movies":[{"id":"97B9979A-2C9E-42E7-BD04-8D29F284E687",
+        "name":"A.mkv","key":"/videos/A.mkv","location":"videos","lastPlayed":0,
+        "elapsed":60,"duration":120,"finished":false,"rate":1.5}]}
+        """
+        let library = try JSONDecoder().decode(MediaLibrary.self, from: Data(old.utf8))
+        XCTAssertNil(library.defaults)
+        XCTAssertNil(library.movies.first?.settings)
+        XCTAssertEqual(library.movies.first?.resumeTime, 60)
+        for preset in EqualizerSettings.Preset.allCases {
+            var eq = EqualizerSettings()
+            eq.apply(preset)
+            XCTAssertTrue(eq.enabled)
+            XCTAssertEqual(eq.gains.count, 10)
+            XCTAssertEqual(eq.name, preset.rawValue)
+            XCTAssertLessThanOrEqual((eq.gains.max() ?? 0) + eq.preamp, 0)
+        }
+    }
+
+    @MainActor
+    func testSettingsRestoreAndMarginRestart() async throws {
+        let engine = TestEngine()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let store = try temporaryDirectory().appendingPathComponent("settings.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        model.open(url, as: .video)
+        engine.state = PlaybackState(phase: .paused, elapsed: 5, duration: 12, canSeek: true)
+        model.refresh()
+        model.settings.equalizer.apply(.bass)
+        model.settings.framing.turns = 1
+        model.settings.framing.mirror = true
+        model.settings.text.ink = .mint
+        model.settings.audioDelay = -200
+        model.settings.subtitleDelay = 300
+        XCTAssertTrue(engine.framing.mirror)
+        model.settings.text.position = .raised
+        XCTAssertEqual(engine.margin, 48)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        model.refresh()
+        XCTAssertEqual(engine.target, 5)
+        engine.state.elapsed = 5
+        model.refresh()
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.saveDefaults()
+        let expected = model.settings
+        model.setMode(.restart)
+        model.close()
+        let fresh = PlayerModel(engine: engine, storage: store)
+        fresh.open(url, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        fresh.refresh()
+        XCTAssertEqual(fresh.settings, expected)
+        XCTAssertEqual(engine.eq.name, "低音增强")
+        XCTAssertEqual(engine.state.delayMS, 300)
+        XCTAssertEqual(engine.state.audioDelayMS, -200)
+        XCTAssertEqual(engine.text.ink, .mint)
+        XCTAssertEqual(fresh.library.defaults?.framing, Framing())
+        XCTAssertEqual(fresh.library.defaults?.audioDelay, 0)
+        XCTAssertEqual(fresh.library.defaults?.equalizer, expected.equalizer)
+        fresh.close()
+    }
+
+    @MainActor
+    func testLoopAndOutsideSeek() async throws {
+        var loop = LoopRange()
+        XCTAssertFalse(loop.markEnd(3))
+        loop.markStart(3)
+        XCTAssertFalse(loop.markEnd(3.5))
+        XCTAssertTrue(loop.markEnd(7))
+        XCTAssertNil(loop.restartTime(PlaybackState(phase: .paused, elapsed: 7, canSeek: true)))
+        XCTAssertEqual(loop.restartTime(PlaybackState(phase: .ended)), 3)
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("loop.json"))
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        model.open(url, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 3, duration: 12, canSeek: true)
+        model.refresh()
+        model.markA()
+        engine.state.elapsed = 7
+        model.refresh()
+        model.markB()
+        XCTAssertEqual(engine.target, 3)
+        engine.state.elapsed = 3.2
+        model.refresh()
+        engine.target = nil
+        engine.state.elapsed = 7.1
+        model.refresh()
+        XCTAssertEqual(engine.target, 3)
+        model.seek(9)
+        XCTAssertFalse(model.loop.enabled)
+        XCTAssertEqual(engine.target, 9)
+        model.close()
+        XCTAssertFalse(model.loop.complete)
     }
 
     func testIdentityAndPersistence() throws {
@@ -201,7 +333,16 @@ private final class TestEngine: PlaybackEngine {
     var state = PlaybackState()
     var target: Double?
     var rate: Float = 1
-    func open(_ url: URL) { state = PlaybackState(phase: .loading); target = nil; rate = 1 }
+    var margin = 0
+    var eq = EqualizerSettings()
+    var framing = Framing()
+    var text = TextStyle()
+    func open(_ url: URL, margin: Int) {
+        self.margin = margin
+        state = PlaybackState(phase: .loading)
+        target = nil
+        rate = 1
+    }
     func close() { state = PlaybackState() }
     func snapshot() -> PlaybackState { state }
     func play() { state.phase = .playing }
@@ -214,4 +355,8 @@ private final class TestEngine: PlaybackEngine {
     func setAudioDelay(milliseconds: Int) { state.audioDelayMS = milliseconds }
     func setRate(_ rate: Float) { self.rate = rate }
     func setPicture(_ picture: Picture) {}
+    func setEqualizer(_ settings: EqualizerSettings) { eq = settings }
+    func setFraming(_ framing: Framing) { self.framing = framing }
+    func setTextStyle(_ style: TextStyle) -> Bool { text = style; return true }
+    func capture(to url: URL) -> Bool { false }
 }
