@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   test:
+    name: Simulator tests and unsigned iPhone IPA
     runs-on: macos-15
     timeout-minutes: 18
     steps:
@@ -21,3 +22,15 @@ jobs:
           pod install
       - name: Build and test on iPhone Simulator
         run: bash Scripts/test.sh
+      - name: Build and verify unsigned iPhone IPA
+        run: bash Scripts/package-ios.sh
+      - name: Upload IPA and SHA-256 checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: NovaPlayer-iPhone-unsigned-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            build/iphone/NovaPlayer-unsigned.ipa
+            build/iphone/NovaPlayer-unsigned.ipa.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

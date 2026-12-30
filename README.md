@@ -2,6 +2,10 @@
 
 面向 iPhone 和 iPad 的本地视频播放器，最低支持 iOS 17。V0.1 用于验证多格式播放、音轨与字幕切换，界面使用 SwiftUI，播放内核为 MobileVLCKit 3.7.5。
 
+## 在 Windows 和 iPhone 上试用
+
+打开 [iOS 构建记录](https://github.com/kazeokamali/NovaPlayer/actions/workflows/ios.yml)，选择成功的构建，在 Artifacts 下载 `NovaPlayer-iPhone-unsigned-…`。解开外层 ZIP 后保留完整的 `.ipa` 文件。它是未签名的 iPhone 真机版本，需先用自己的 Apple 账户在本地签名才能安装。详见 [Windows 安装指南](Docs/WindowsInstall.md)。
+
 ## 在 Mac 上运行
 
 需要 Xcode 16 或更新版本、一个可用的 iOS 模拟器和 CocoaPods。
@@ -29,6 +33,7 @@ open NovaPlayer.xcworkspace
 ```sh
 pod install
 bash Scripts/test.sh
+bash Scripts/package-ios.sh
 ```
 
 测试会选择本机可用的 iPhone 模拟器，覆盖文件类型过滤、轨道 ID、时间换算，以及使用实际内核打开测试片、切换音轨与内嵌字幕、调节延迟和挂载外挂字幕。每次推送到 main 后 [GitHub Actions](https://github.com/kazeokamali/NovaPlayer/actions) 在 macOS 上运行同一脚本。
