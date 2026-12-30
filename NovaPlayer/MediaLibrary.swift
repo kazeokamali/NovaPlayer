@@ -24,6 +24,7 @@ struct Movie: Codable, Identifiable {
     var rate: Float = 1
     var settings: PlaybackSettings?
     var marks: [VideoMark]?
+    var favorite: Bool?
 
     var sample: Bool { key.hasPrefix("sample:") }
     var resumeTime: Double? {
@@ -58,6 +59,7 @@ struct MediaLibrary: Codable {
     var otherPlaylists: [Playlist]?
     var networkFavorites: [NetworkFavorite]?
     var skipSeconds: Int?
+    var preferences: PlayerPreferences?
 
     var currentList: Playlist { playlist ?? Playlist() }
 

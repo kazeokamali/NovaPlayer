@@ -7,6 +7,8 @@ struct PlayerView: View {
     @State private var importing = false
     @State private var kind = ImportKind.video
     @State private var showControls = true
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var lastTouch = 0
     @State private var panel: PanelPage?
     @State private var remember = false
     @State private var showInfoOverlay = false
@@ -18,6 +20,14 @@ struct PlayerView: View {
     private var active: Bool { state.phase != .idle }
 
     private var controlsVisible: Bool { showControls || state.phase != .playing }
+    private var hideToken: Int? {
+        guard showControls, !voiceOver, !locked, scenePhase == .active, state.phase == .playing,
+              panel == nil, !importing, !model.isScrubbing, model.preferences.controlTimeout > 0,
+              !model.busy, !model.capturing, model.frame == nil, model.message == nil,
+              model.pending == nil, model.systemSession == nil else { return nil }
+        return lastTouch
+    }
+
     private var inspectionKey: String? {
         guard scenePhase == .active, !locked, model.systemSession == nil, !importing,
               !model.presentingNetwork, !model.showingNavigator, model.transcript == nil,
@@ -88,6 +98,20 @@ struct PlayerView: View {
             }
             if let request = model.pending { resumeCard(request.movie) }
         }
+        .modifier(AudioLifecycle(model: model))
+        .onOpenURL { url in
+            guard !importing else { return }
+            panel = nil
+            showControls = true
+            unlock()
+            model.openDocument(url)
+        }
+        .task(id: hideToken) {
+            guard hideToken != nil else { return }
+            do { try await Task.sleep(for: .seconds(model.preferences.controlTimeout)) } catch { return }
+            guard !Task.isCancelled, !model.isScrubbing else { return }
+            withAnimation(.easeOut(duration: 0.2)) { showControls = false }
+        }
         .task(id: inspectionKey) {
             guard let key = inspectionKey else { report = MediaReport(); return }
             while !Task.isCancelled && model.currentKey == key {
@@ -132,6 +156,8 @@ struct PlayerView: View {
         }
         .onChange(of: model.currentKey) { _, _ in
             showInfoOverlay = false
+            showControls = true
+            lastTouch &+= 1
             unlock()
             panel = nil
         }
@@ -284,10 +310,10 @@ struct PlayerView: View {
                         default: icon("play.fill", "播放")
                         }
                     }.disabled(state.phase == .loading)
-                    Button { model.skip(forward: false) } label: {
+                    Button { lastTouch &+= 1; model.skip(forward: false) } label: {
                         icon("gobackward.\(model.skipSeconds)", "后退 \(model.skipSeconds) 秒")
                     }.disabled(!model.canScrub)
-                    Button { model.skip(forward: true) } label: {
+                    Button { lastTouch &+= 1; model.skip(forward: true) } label: {
                         icon("goforward.\(model.skipSeconds)", "前进 \(model.skipSeconds) 秒")
                     }.disabled(!model.canScrub || state.phase == .ended)
                     Spacer(minLength: 0)
@@ -310,14 +336,18 @@ struct PlayerView: View {
 
     private var audioMenu: some View {
         Menu {
+            Button { choose(.audio) } label: { Label("加载外挂音轨", systemImage: "plus") }
+                .disabled(model.loadingAudio)
+            Button { panel = .sound } label: { Label("声音同步与均衡器", systemImage: "slider.horizontal.3") }
+            Divider()
             ForEach(state.audio) { track in
                 Button { model.selectAudio(track.id) } label: {
-                    if track.id == state.audioID { Label(track.name, systemImage: "checkmark") }
-                    else { Text(track.name) }
+                    if track.id == state.audioID { Label(model.audioName(track), systemImage: "checkmark") }
+                    else { Text(model.audioName(track)) }
                 }
             }
         } label: { icon("waveform", "选择音轨") }
-        .disabled(state.audio.isEmpty)
+        .disabled(state.phase != .playing && state.phase != .paused)
     }
 
     private var subtitleMenu: some View {

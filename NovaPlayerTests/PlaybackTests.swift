@@ -471,6 +471,153 @@ final class LibraryTests: XCTestCase {
         return dir
     }
 
+    func testHistoryFiltersPreserveStarsBookmarksAndQueue() throws {
+        var saved = Movie(key: "/movies/EP10.mp4", name: "EP10.mp4", location: "剧集")
+        saved.favorite = true
+        saved.duration = 88
+        var marked = Movie(key: "/movies/EP2.mkv", name: "EP2.mkv", location: "剧集")
+        marked.marks = [VideoMark(name: "练习", time: 2)]
+        var ordinary = Movie(key: "/misc/Other.mkv", name: "Other.mkv", location: "下载")
+        ordinary.finished = true
+        var library = MediaLibrary(movies: [saved, marked, ordinary])
+        library.playlist = Playlist(items: [PlaylistItem(ordinary)], lastPlayedKey: ordinary.key)
+        XCTAssertEqual(library.history(matching: "剧集", folder: "/movies", filter: .all, order: .name).map(\.id),
+                       [marked.id, saved.id])
+        XCTAssertEqual(library.history(matching: "", folder: nil, filter: .favorites, order: .duration).map(\.id), [saved.id])
+        XCTAssertEqual(library.history(matching: "  ", folder: nil, filter: .completed, order: .recent).count, 1)
+        XCTAssertEqual(library.disposableHistory.map(\.id), [ordinary.id])
+        library.removeHistory(Set(library.disposableHistory.map(\.id)))
+        XCTAssertEqual(library.movies.map(\.id), [saved.id, marked.id])
+        XCTAssertEqual(library.currentList.items.first?.key, ordinary.key)
+        XCTAssertNil(library.currentList.lastPlayedKey)
+    }
+
+    @MainActor
+    func testUpgradeAndRestorePreferencesWithoutLosingProgress() async throws {
+        let store = try temporaryDirectory().appendingPathComponent("settings.json")
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: store)
+        var prefs = model.preferences
+        XCTAssertFalse(prefs.backgroundAudio)
+        prefs.defaultRate = 1.75
+        prefs.controlTimeout = 0
+        prefs.subtitleLanguage = .off
+        model.setPreferences(prefs)
+        model.openDocument(url)
+        engine.state = PlaybackState(phase: .playing, elapsed: 6, duration: 12, canSeek: true,
+                                     subtitles: [Track(id: 9, name: "Text")], subtitleID: 9)
+        model.refresh()
+        XCTAssertEqual(engine.rate, 1.75)
+        XCTAssertEqual(engine.state.subtitleID, -1)
+        model.selectSubtitle(9)
+        model.close()
+        model.toggleFavorite(try XCTUnwrap(model.library.movies.first))
+        model.clearOrdinaryHistory()
+        let fresh = PlayerModel(engine: engine, storage: store)
+        XCTAssertEqual(fresh.preferences, prefs)
+        XCTAssertEqual(fresh.library.movies.first?.favorite, true)
+        XCTAssertEqual(fresh.library.movies.first?.resumeTime, 6)
+        fresh.setMode(.restart)
+        fresh.openDocument(url)
+        engine.state = PlaybackState(phase: .playing, elapsed: 2, duration: 12, canSeek: true,
+                                     subtitles: [Track(id: 9, name: "Text")], subtitleID: -1)
+        fresh.refresh()
+        XCTAssertEqual(engine.state.subtitleID, 9)
+        fresh.close()
+        fresh.resetDefaults()
+        XCTAssertEqual(fresh.preferences, PlayerPreferences())
+        XCTAssertEqual(fresh.library.movies.first?.subtitleID, 9)
+        XCTAssertEqual(fresh.library.mode, .ask)
+        fresh.openDocument(try XCTUnwrap(URL(string: "https://example.org/private.mp4")))
+        XCTAssertNil(fresh.currentKey)
+        XCTAssertNotNil(fresh.message)
+    }
+
+    func testLanguagePreferencesUseOnlyReportedTracks() {
+        let probe = MediaProbe(tracks: [
+            .init(kind: .subtitle, id: 15, selected: false, language: "zho"),
+            .init(kind: .audio, id: 42, selected: false, language: "zh-Hans"),
+            .init(kind: .audio, id: 33, selected: false, language: "eng")])
+        let tracks = [Track(id: 42, name: "B"), Track(id: 15, name: "A")]
+        XCTAssertEqual(TrackPreference.chinese.preferredID(in: probe, kind: .audio, available: tracks), 42)
+        XCTAssertEqual(TrackPreference.chinese.preferredID(in: probe, kind: .subtitle, available: tracks), 15)
+        XCTAssertNil(TrackPreference.english.preferredID(in: probe, kind: .audio, available: tracks))
+        XCTAssertNil(TrackPreference.automatic.preferredID(in: probe, kind: .audio, available: tracks))
+        XCTAssertTrue(TrackPreference.japanese.matches("ja-JP"))
+        XCTAssertTrue(TrackPreference.korean.matches("kor"))
+        XCTAssertFalse(TrackPreference.off.matches(nil))
+    }
+
+    @MainActor
+    func testListeningSuspendsOnlyVideoAndRespectsPauseAndInterruption() async throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("a.json"))
+        defer { model.close() }
+        model.openDocument(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")))
+        engine.state = PlaybackState(phase: .playing, elapsed: 5, duration: 12, canSeek: true, audioID: 4)
+        model.refresh()
+        model.setForeground(false)
+        XCTAssertEqual(engine.state.phase, .paused)
+        XCTAssertFalse(model.supportsRemoteControls)
+        model.setForeground(true)
+        var prefs = model.preferences
+        prefs.backgroundAudio = true
+        model.setPreferences(prefs)
+        model.toggle()
+        model.refresh()
+        model.setForeground(false)
+        XCTAssertTrue(model.supportsRemoteControls)
+        XCTAssertTrue(engine.videoSuspended)
+        XCTAssertEqual(engine.state.phase, .playing)
+        model.remote(.position(8))
+        XCTAssertEqual(engine.target, 8)
+        model.remote(.pause)
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.remote(.play)
+        model.refresh()
+        XCTAssertEqual(engine.state.phase, .playing)
+        model.audioInterrupted()
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.setForeground(true)
+        XCTAssertFalse(engine.videoSuspended)
+        XCTAssertEqual(model.state.phase, .paused)
+        model.showNavigator()
+        XCTAssertFalse(model.supportsRemoteControls)
+    }
+
+    @MainActor
+    func testFrameSteppingAndTransientExternalAudio() async throws {
+        let dir = try temporaryDirectory()
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: dir.appendingPathComponent("a.json"))
+        let url = dir.appendingPathComponent("配音.FLAC")
+        try Data([1]).write(to: url)
+        XCTAssertTrue(ImportKind.audio.accepts(url))
+        XCTAssertFalse(ImportKind.video.accepts(url))
+        model.openDocument(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")))
+        engine.state = PlaybackState(phase: .playing, elapsed: 3, duration: 12, canSeek: true,
+            videoSize: CGSize(width: 640, height: 360), audio: [Track(id: 4, name: "原声")], audioID: 4)
+        model.refresh()
+        model.stepForward()
+        XCTAssertEqual(engine.frameSteps, 0)
+        model.pause()
+        model.selectAudio(4)
+        model.stepForward()
+        XCTAssertEqual(engine.frameSteps, 1)
+        model.open(url, as: .audio)
+        XCTAssertTrue(model.loadingAudio)
+        let external = Track(id: 18, name: "Audio")
+        engine.state.audio.append(external)
+        model.refresh()
+        XCTAssertEqual(engine.state.audioID, 18)
+        XCTAssertEqual(model.audioName(external), "配音.FLAC")
+        XCTAssertFalse(model.loadingAudio)
+        model.close()
+        XCTAssertEqual(model.library.movies.first?.audioID, 4)
+        XCTAssertTrue(model.externalAudio.isEmpty)
+    }
+
     func testExternalSubtitleFormatsAndSeekDelay() throws {
         for ext in ["srt", "ass"] {
             let file = try XCTUnwrap(Bundle.main.url(forResource: "External", withExtension: ext))
@@ -1554,6 +1701,11 @@ private final class TestEngine: PlaybackEngine {
     func seek(seconds: Double) { target = seconds }
     func selectAudio(_ id: Int32) { state.audioID = id }
     func selectSubtitle(_ id: Int32) { state.subtitleID = id }
+    var videoSuspended = false
+    var frameSteps = 0
+    func suspendVideo(_ suspended: Bool) -> Bool { videoSuspended = suspended; return true }
+    func stepForward() { frameSteps += 1 }
+    func attachAudio(_ url: URL) -> Bool { true }
     func attachSubtitle(_ url: URL) -> Bool { false }
     func setDelay(milliseconds: Int) { state.delayMS = milliseconds }
     func setAudioDelay(milliseconds: Int) { state.audioDelayMS = milliseconds }

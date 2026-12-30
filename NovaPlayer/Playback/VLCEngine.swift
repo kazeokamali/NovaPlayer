@@ -6,6 +6,7 @@ final class VLCEngine: PlaybackEngine {
     let surface = UIView()
     private var player: VLCMediaPlayer?
     private var openedAt = Date()
+    private var suspendedVideoID: Int32?
     private var started = false
     private var chapters: [Chapter] = []
     private var chapterChecks = 0
@@ -30,6 +31,7 @@ final class VLCEngine: PlaybackEngine {
     }
 
     func close() {
+        suspendedVideoID = nil
         player?.stop()
         player?.drawable = nil
         player = nil
@@ -85,6 +87,28 @@ final class VLCEngine: PlaybackEngine {
 
     func selectAudio(_ id: Int32) { player?.currentAudioTrackIndex = id }
     func selectSubtitle(_ id: Int32) { player?.currentVideoSubTitleIndex = id }
+
+    func stepForward() { player?.gotoNextFrame() }
+
+    func suspendVideo(_ suspended: Bool) -> Bool {
+        guard let player else { return false }
+        if suspended {
+            guard player.currentAudioTrackIndex >= 0 else { return false }
+            if suspendedVideoID != nil { return true }
+            let id = player.currentVideoTrackIndex
+            guard id >= 0 else { return false }
+            suspendedVideoID = id
+            player.currentVideoTrackIndex = -1
+        } else if let id = suspendedVideoID {
+            player.currentVideoTrackIndex = id
+            suspendedVideoID = nil
+        }
+        return true
+    }
+
+    func attachAudio(_ url: URL) -> Bool {
+        player?.addPlaybackSlave(url, type: .audio, enforce: true) == 0
+    }
 
     func attachSubtitle(_ url: URL) -> Bool {
         player?.addPlaybackSlave(url, type: .subtitle, enforce: true) == 0

@@ -62,6 +62,9 @@ protocol PlaybackEngine: AnyObject {
     func seek(seconds: Double)
     func selectAudio(_ id: Int32)
     func selectSubtitle(_ id: Int32)
+    func attachAudio(_ url: URL) -> Bool
+    func stepForward()
+    func suspendVideo(_ suspended: Bool) -> Bool
     func attachSubtitle(_ url: URL) -> Bool
     func setDelay(milliseconds: Int)
     func setAudioDelay(milliseconds: Int)

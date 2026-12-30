@@ -185,13 +185,21 @@ struct ControlPanel: View {
     }
 
     @ViewBuilder private var sound: some View {
-        EqualizerView(eq: $model.settings.equalizer).disabled(!ready)
+        Button { page = nil; choose(.audio) } label: {
+            Label(model.loadingAudio ? "正在加载音轨…" : "加载外挂音轨", systemImage: "plus.circle")
+                .foregroundStyle(.mint)
+        }.disabled(!ready || model.loadingAudio)
+        if !model.externalAudio.isEmpty {
+            Text("外挂音轨在本次播放期间有效。").font(.caption).foregroundStyle(.secondary)
+        }
         if state.audio.isEmpty { Text("没有可用音轨").foregroundStyle(.secondary) }
         ForEach(state.audio) { item in
-            track(item.name, selected: state.audioID == item.id) { model.selectAudio(item.id) }
+            track(model.audioName(item), selected: state.audioID == item.id) { model.selectAudio(item.id) }
         }
         Divider()
         sync(audio: true).disabled(state.audio.isEmpty)
+        Divider()
+        EqualizerView(eq: $model.settings.equalizer).disabled(!ready)
     }
 
     @ViewBuilder private var subtitles: some View {
@@ -269,10 +277,18 @@ struct ControlPanel: View {
                 ForEach(PlayerModel.skipOptions, id: \.self) { seconds in Text("\(seconds) 秒").tag(seconds) }
             }.labelsHidden().tint(.mint)
         }
+        HStack {
+            Button(state.phase == .playing ? "暂停逐帧查看" : "下一帧", systemImage: "forward.frame.fill") {
+                if state.phase == .playing { model.pause() }
+                else { model.stepForward() }
+            }.disabled(!ready || state.videoSize == .zero || !model.canNavigate)
+            Spacer()
+            Text(Timecode.format(state.elapsed)).font(.caption.monospacedDigit())
+        }
         LoopView(model: model).disabled(!state.canSeek)
         Text("播放速度").font(.subheadline)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) {
-            ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
+            ForEach(PlayerPreferences.rates, id: \.self) { speed in
                 Button(String(format: "%g×", speed)) { model.setRate(speed) }
                     .buttonStyle(.bordered).tint(speed == model.rate ? Color.mint : Color.gray)
             }

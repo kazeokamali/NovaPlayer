@@ -30,6 +30,10 @@ struct LibraryView: View {
     let choose: (ImportKind) -> Void
     private enum Section { case recent, playlist, bookmarks, places }
     @State private var section: Section = .recent
+    @State private var showingSettings = false
+    @State private var historyFilter = HistoryFilter.all
+    @State private var historyOrder = HistoryOrder.recent
+    @State private var directorySearch = ""
     @State private var deleting: Movie?
     @State private var editing: Place?
     @State private var alias = ""
@@ -37,11 +41,7 @@ struct LibraryView: View {
     @State private var query = ""
 
     private var movies: [Movie] {
-        model.library.movies.filter { movie in
-            (filter == nil || parent(movie) == filter) &&
-            (query.isEmpty || movie.name.localizedCaseInsensitiveContains(query) ||
-             model.library.location(for: movie).localizedCaseInsensitiveContains(query))
-        }
+        model.library.history(matching: query, folder: filter, filter: historyFilter, order: historyOrder)
     }
 
     private func parent(_ movie: Movie) -> String { (movie.key as NSString).deletingLastPathComponent }
@@ -86,10 +86,13 @@ struct LibraryView: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
-        .confirmationDialog("移除记录和本片书签？", isPresented: Binding(
+        .sheet(isPresented: $showingSettings) { SettingsView(model: model) }
+        .onChange(of: filter) { _, _ in historyFilter = .all; query = "" }
+        .onChange(of: model.directory?.components) { _, _ in directorySearch = "" }
+        .confirmationDialog("移除播放记录、收藏和本片书签？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { movie in
-            Button("移除记录和书签", role: .destructive) { model.removeMovie(movie) }
+            Button("移除记录", role: .destructive) { model.removeMovie(movie) }
             Button("取消", role: .cancel) {}
         } message: { _ in Text("视频文件会保留。") }
         .alert("位置名称", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
@@ -114,6 +117,9 @@ struct LibraryView: View {
                     Label(model.library.mode.rawValue, systemImage: "arrow.clockwise.circle")
                         .font(.subheadline).frame(minHeight: 44)
                 }.accessibilityLabel("续播设置，\(model.library.mode.rawValue)")
+                Button { showingSettings = true } label: {
+                    Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+                }.accessibilityLabel("设置")
             }
             HStack(spacing: 12) {
                 Button { choose(.video) } label: {
@@ -147,21 +153,45 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var recent: some View {
-        if model.library.movies.count > 5 || !query.isEmpty {
-            TextField("搜索视频或位置", text: $query).textFieldStyle(.roundedBorder)
+        let results = movies
+        if !model.library.movies.isEmpty || historyFilter != .all || !query.isEmpty {
+            HStack(spacing: 10) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索视频或位置", text: $query).autocorrectionDisabled()
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("清除搜索")
+                    }
+                }.padding(10).background(.white.opacity(0.08), in: .rect(cornerRadius: 12))
+                Menu {
+                    Picker("显示", selection: $historyFilter) {
+                        ForEach(HistoryFilter.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    Picker("排序", selection: $historyOrder) {
+                        ForEach(HistoryOrder.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                } label: {
+                    Label(historyFilter.rawValue, systemImage: "line.3.horizontal.decrease.circle")
+                        .font(.subheadline).frame(minHeight: 44)
+                }.accessibilityLabel("筛选和排序，\(historyFilter.rawValue)，\(historyOrder.rawValue)")
+            }
         }
-        if movies.isEmpty {
-            if query.isEmpty {
+        if results.isEmpty {
+            if query.isEmpty && historyFilter != .all {
+                Button("没有符合条件的影片，显示全部") { historyFilter = .all }.frame(minHeight: 44)
+            } else if query.isEmpty {
                 ContentUnavailableView("暂无播放记录", systemImage: "clock.arrow.circlepath",
                                        description: Text("打开视频后，这里会记住文件位置和观看进度。"))
             } else { ContentUnavailableView.search(text: query) }
         }
-        ForEach(movies) { movie in
+        ForEach(results) { movie in
             HStack(spacing: 4) {
                 Button { model.reopen(movie) } label: {
                     MovieRow(movie: movie, location: model.library.location(for: movie))
                 }.buttonStyle(.plain)
                 Menu {
+                    Button(movie.favorite == true ? "取消收藏" : "收藏影片",
+                           systemImage: movie.favorite == true ? "star.slash" : "star") { model.toggleFavorite(movie) }
                     if let time = movie.resumeTime {
                         Button("从 \(PlaybackState.clock(time)) 继续") { model.reopen(movie, mode: .resume) }
                     }
@@ -185,7 +215,7 @@ struct LibraryView: View {
                     }
                     Divider()
                     Button("移除播放记录", systemImage: "trash", role: .destructive) {
-                        if movie.marks?.isEmpty == false { deleting = movie }
+                        if movie.favorite == true || movie.marks?.isEmpty == false { deleting = movie }
                         else { model.removeMovie(movie) }
                     }
                 } label: { more }.accessibilityLabel("管理 \(movie.name)")
@@ -207,6 +237,10 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var locations: some View {
+        Button { model.open(URL.documentsDirectory, as: .folder) } label: {
+            locationRow("本机视频", "文件 › NovaPlayer", "iphone")
+        }.buttonStyle(.plain)
+        Divider()
         if model.library.places.isEmpty && recentLocations.isEmpty {
             ContentUnavailableView("还没有保存的位置", systemImage: "folder",
                                    description: Text("添加文件夹即可浏览其中的视频，并为常用位置命名、置顶。"))
@@ -280,7 +314,12 @@ struct LibraryView: View {
         if listing.entries.isEmpty {
             ContentUnavailableView("没有可播放的视频", systemImage: "film")
         }
-        ForEach(listing.entries) { entry in
+        if !listing.entries.isEmpty {
+            TextField("在当前文件夹搜索", text: $directorySearch).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+        }
+        let visible = listing.entries.filter { directorySearch.isEmpty || $0.name.localizedStandardContains(directorySearch) }
+        if visible.isEmpty && !directorySearch.isEmpty { ContentUnavailableView.search(text: directorySearch) }
+        ForEach(visible) { entry in
             Button { model.select(entry) } label: {
                 HStack(spacing: 14) {
                     Image(systemName: entry.directory ? "folder.fill" : "play.circle")
@@ -391,7 +430,12 @@ private struct MovieRow: View {
             .frame(width: 88, height: 62).clipShape(.rect(cornerRadius: 9))
             .task(id: movie.id) { image = UIImage(contentsOfFile: Cover.url(movie.id).path) }
             VStack(alignment: .leading, spacing: 5) {
-                Text(movie.name).font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    if movie.favorite == true {
+                        Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow).accessibilityLabel("已收藏")
+                    }
+                    Text(movie.name).font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                }
                 HStack(spacing: 6) {
                     Text(location).lineLimit(1).truncationMode(.middle)
                     if let marks = movie.marks, !marks.isEmpty {

@@ -48,6 +48,15 @@ def verify(path):
                 "Invalid application entry point")
         require(info["CFBundleSupportedPlatforms"] == ["iPhoneOS"] and 1 in info["UIDeviceFamily"],
                 "Expected iPhone support")
+        if int(info["CFBundleShortVersionString"].split(".")[0]) >= 1:
+            require(info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName") == "AppIcon",
+                    "Missing primary icon")
+            require(ipa.getinfo(APP + "Assets.car").file_size > 0, "Empty asset catalog")
+            require(info.get("LSSupportsOpeningDocumentsInPlace") and info.get("UIFileSharingEnabled"),
+                    "Files integration disabled")
+            types = {t for entry in info.get("CFBundleDocumentTypes", []) for t in entry.get("LSItemContentTypes", [])}
+            require({"public.mpeg-4", "org.matroska.mkv"} <= types, "Missing video declarations")
+            require("audio" in info.get("UIBackgroundModes", []), "Background audio missing")
         executable = ipa.getinfo(APP + "NovaPlayer")
         require((executable.external_attr >> 16) & stat.S_IXUSR, "Executable permission missing")
         with ipa.open(executable) as stream:

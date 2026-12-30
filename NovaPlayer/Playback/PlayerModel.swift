@@ -2,12 +2,16 @@ import AVFoundation
 import SwiftUI
 
 enum ImportKind {
-    case video, subtitle, folder, enqueue, relocate(UUID)
+    case video, subtitle, audio, folder, enqueue, relocate(UUID)
 
     func accepts(_ url: URL) -> Bool {
+        if self == .audio {
+            return ["m4a", "aac", "mp3", "ac3", "eac3", "flac", "wav", "opus", "ogg", "mka", "dts"]
+                .contains(url.pathExtension.lowercased())
+        }
         let types = self == .subtitle
             ? ["srt", "ass", "ssa", "vtt"]
-            : ["mp4", "mkv", "mov", "m4v", "avi", "webm", "ts", "m2ts", "flv", "mpg", "mpeg", "wmv"]
+            : ["mp4", "mkv", "mov", "m4v", "avi", "webm", "ts", "m2ts", "flv", "mpg", "mpeg", "wmv", "mts", "vob", "ogv", "3gp", "3g2", "m2v", "asf", "divx"]
         return types.contains(url.pathExtension.lowercased())
     }
 }
@@ -86,7 +90,17 @@ final class PlayerModel: ObservableObject {
     private var pendingSeek: Double?
     private var seekableDuration = 0.0
     private var lastVideoSize: CGSize = .zero
-    private var scrubWasPlaying: Bool?
+    @Published private var scrubWasPlaying: Bool?
+    var isScrubbing: Bool { scrubWasPlaying != nil }
+    private var listeningInBackground = false
+    private var languageAttempts = 0
+    private var nextLanguageCheck = Date.distantPast
+    private var languageAudio = false
+    private var languageSubtitle = false
+    @Published private(set) var externalAudio: [Int32: OpenFile] = [:]
+    @Published private(set) var loadingAudio = false
+    private var pendingAudio: (file: OpenFile, ids: Set<Int32>, deadline: Date)?
+    private var reloadAudio: OpenFile?
     @Published private var scrubTarget: Double?
     private var scrubDeadline: ContinuousClock.Instant?
     private var pendingSegment: VideoMark?
@@ -258,15 +272,42 @@ final class PlayerModel: ObservableObject {
         save()
     }
 
+    var preferences: PlayerPreferences { library.preferences ?? PlayerPreferences() }
+
+    func setPreferences(_ value: PlayerPreferences) {
+        guard PlayerPreferences.controlTimeouts.contains(value.controlTimeout),
+              PlayerPreferences.rates.contains(value.defaultRate), value.audioLanguage != .off else { return }
+        library.preferences = value
+        save()
+    }
+
+    func resetDefaults() {
+        library.preferences = nil
+        library.defaults = nil
+        library.mode = .ask
+        library.skipSeconds = nil
+        save()
+    }
+
+    func toggleFavorite(_ movie: Movie) {
+        guard let i = library.movies.firstIndex(where: { $0.id == movie.id }) else { return }
+        let value = library.movies[i].favorite != true
+        library.movies[i].favorite = value
+        if current?.id == movie.id { current?.favorite = value }
+        save()
+    }
+
     func removeMovie(_ movie: Movie) {
-        library.movies.removeAll { $0.id == movie.id }
-        if library.playlist?.lastPlayedKey == movie.key { library.playlist?.lastPlayedKey = nil }
-        if let indices = library.otherPlaylists?.indices {
-            for i in indices where library.otherPlaylists?[i].lastPlayedKey == movie.key {
-                library.otherPlaylists?[i].lastPlayedKey = nil
-            }
-        }
+        library.removeHistory([movie.id])
         Cover.remove(movie.id)
+        save()
+    }
+
+    func clearOrdinaryHistory() {
+        guard video == nil else { return }
+        let ids = Set(library.disposableHistory.map(\.id))
+        library.removeHistory(ids)
+        for id in ids { Cover.remove(id) }
         save()
     }
 
@@ -462,15 +503,66 @@ final class PlayerModel: ObservableObject {
 
     func setForeground(_ value: Bool) {
         foreground = value
-        if !value {
-            resumeAfterNavigator = nil
-            scrubWasPlaying = nil
-            openGeneration += 1
-            busy = false
-            if let systemSession {
-                systemSession.enterBackground()
-                recordSystemProgress(systemSession, force: true)
-            } else { pause() }
+        if value {
+            if listeningInBackground {
+                _ = engine.suspendVideo(false)
+                listeningInBackground = false
+                refresh(allowAdvance: false)
+            }
+            return
+        }
+        resumeAfterNavigator = nil
+        let wasScrubbing = isScrubbing
+        scrubWasPlaying = nil
+        openGeneration += 1
+        busy = false
+        if let systemSession {
+            systemSession.enterBackground()
+            recordSystemProgress(systemSession, force: true)
+        } else if preferences.backgroundAudio, !wasScrubbing, pendingSeek == nil,
+                  state.phase == .playing, state.audioID >= 0, engine.suspendVideo(true) {
+            listeningInBackground = true
+            checkpoint()
+        } else {
+            if state.phase == .loading || pendingSeek != nil { pauseAfterSeek = true }
+            pause()
+        }
+    }
+
+    func audioInterrupted() {
+        guard video != nil else { return }
+        resumeAfterNavigator = nil
+        resumeAfterTranscript = nil
+        returnAfterNetwork = nil
+        scrubWasPlaying = nil
+        if busy { openGeneration += 1; busy = false }
+        if let session = systemSession {
+            session.pause()
+            recordSystemProgress(session, force: true)
+        } else {
+            if state.phase == .loading || pendingSeek != nil { pauseAfterSeek = true }
+            engine.pause()
+            refresh(allowAdvance: false)
+            checkpoint()
+        }
+    }
+
+    var supportsRemoteControls: Bool {
+        preferences.backgroundAudio && systemSession == nil && !busy && pending == nil &&
+            !isScrubbing && !showingNavigator && transcript == nil && !presentingNetwork &&
+            (state.phase == .playing || state.phase == .paused) && (foreground || listeningInBackground)
+    }
+
+    func remote(_ action: RemoteAction) {
+        guard supportsRemoteControls else { return }
+        switch action {
+        case .play where state.phase == .paused, .toggle where state.phase == .paused:
+            try? AVAudioSession.sharedInstance().setActive(true)
+            engine.play()
+        case .pause, .toggle: pause()
+        case .position(let time):
+            if canScrub, time.isFinite { seek(min(timelineDuration, max(0, time))) }
+        default: break
         }
     }
 
@@ -672,6 +764,28 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    func openDocument(_ url: URL) {
+        guard url.isFileURL, (url.host ?? "").isEmpty || url.host?.lowercased() == "localhost",
+              ImportKind.video.accepts(url) else {
+            message = "请从“文件”选择可播放的视频。"
+            return
+        }
+        guard !busy, systemSession == nil, !capturing else {
+            message = "请先返回普通播放，再打开新视频。"
+            return
+        }
+        pending = nil
+        missing = nil
+        transcript = nil
+        showingNavigator = false
+        presentingNetwork = false
+        resumeAfterNavigator = nil
+        resumeAfterTranscript = nil
+        returnAfterNetwork = nil
+        if state.phase == .playing { pause() }
+        open(url, as: .video)
+    }
+
     func open(_ url: URL, as kind: ImportKind) {
         let file = OpenFile(url)
         if kind == .folder {
@@ -681,6 +795,14 @@ final class PlayerModel: ObservableObject {
             }
             let place = library.register(url, bookmark: data)
             browse(place, grant: file)
+            return
+        }
+        if kind == .audio {
+            guard kind.accepts(url), url.isFileURL, file.readable else {
+                message = "请选择可读的 M4A、AAC、MP3、FLAC、WAV、MKA 等音频文件。"
+                return
+            }
+            attachAudio(file)
             return
         }
         guard kind.accepts(url) else {
@@ -760,11 +882,17 @@ final class PlayerModel: ObservableObject {
         title = request.movie.name
         pendingSeek = mark?.time ?? (resume ? request.movie.resumeTime : nil)
         pendingSegment = mark?.endTime == nil ? nil : mark
+        languageAttempts = 0
+        nextLanguageCheck = .distantPast
+        languageAudio = request.movie.audioID == nil && preferences.audioLanguage != .automatic
+        languageSubtitle = request.movie.subtitleID == nil && request.movie.externalSubtitle == nil &&
+            preferences.subtitleLanguage != .automatic
         restoreAudio = request.movie.audioID
         restoreSubtitle = request.movie.subtitleID
         restoring = true
         settings = request.movie.settings ?? library.defaults ?? PlaybackSettings()
-        rate = request.movie.rate
+        rate = request.movie.duration > 0 ? request.movie.rate : preferences.defaultRate
+        current?.rate = rate
         restoreRate = rate != 1
         lastSave = .distantPast
         do {
@@ -816,7 +944,11 @@ final class PlayerModel: ObservableObject {
         pendingSegment = nil
         seekRequestedAt = nil
         pauseAfterSeek = false
-        restoreAudio = current?.audioID
+        reloadAudio = pendingAudio?.file ?? externalAudio[state.audioID] ?? reloadAudio
+        pendingAudio = nil
+        loadingAudio = false
+        externalAudio = [:]
+        restoreAudio = reloadAudio == nil ? current?.audioID : nil
         queuedSubtitle = pendingSubtitle?.source ?? queuedSubtitle ?? activeSubtitle
         pendingSubtitle = nil
         loadingSubtitle = false
@@ -928,6 +1060,8 @@ final class PlayerModel: ObservableObject {
             }
             if restoreRate { engine.setRate(rate); restoreRate = false }
             updateSubtitles(next)
+            updateAudio(next)
+            applyLanguagePreferences(next)
             if let id = restoreAudio, next.audio.contains(where: { $0.id == id }) { selectAudio(id) }
             if let id = restoreSubtitle, !next.subtitles.isEmpty,
                id == -1 || next.subtitles.contains(where: { $0.id == id }) { selectSubtitle(id) }
@@ -965,11 +1099,71 @@ final class PlayerModel: ObservableObject {
                 if next.phase == .playing { engine.pause() }
             }
         }
+        if !foreground && !listeningInBackground && next.phase == .playing { engine.pause() }
         if (changed && (next.phase == .paused || next.phase == .ended)) ||
             (next.phase == .playing && Date().timeIntervalSince(lastSave) >= 5) { checkpoint() }
         if changed && next.phase == .ended {
             if sleepPlan == .endOfItem { setSleepPlan(nil) }
             else if allowAdvance { advance() }
+        }
+    }
+
+    func stepForward() {
+        guard systemSession == nil, foreground, state.phase == .paused, state.videoSize != .zero,
+              pendingSeek == nil else { return }
+        if loop.enabled { setLoop(false) }
+        engine.stepForward()
+    }
+
+    func audioName(_ track: Track) -> String {
+        externalAudio[track.id]?.url.lastPathComponent ?? track.name
+    }
+
+    private func attachAudio(_ file: OpenFile) {
+        guard systemSession == nil, state.phase == .playing || state.phase == .paused,
+              !loadingAudio else { message = "请在播放或暂停时添加音轨，并等待上一条音轨加载完成。"; return }
+        if let id = externalAudio.first(where: { $0.value.url == file.url })?.key {
+            selectAudio(id)
+            return
+        }
+        guard engine.attachAudio(file.url) else { message = "音轨加载失败，请检查文件格式。"; return }
+        languageAudio = false
+        restoreAudio = nil
+        pendingAudio = (file, Set(state.audio.map(\.id)), Date().addingTimeInterval(8))
+        loadingAudio = true
+    }
+
+    private func updateAudio(_ next: PlaybackState) {
+        if let file = reloadAudio {
+            reloadAudio = nil
+            attachAudio(file)
+            return
+        }
+        guard let pending = pendingAudio else { return }
+        let added = next.audio.filter { !pending.ids.contains($0.id) }
+        if let track = added.first(where: { $0.id == next.audioID }) ?? (added.count == 1 ? added.first : nil) {
+            externalAudio[track.id] = pending.file
+            selectAudio(track.id)
+        } else if Date() > pending.deadline {
+            pendingAudio = nil
+            loadingAudio = false
+            message = "未检测到新音轨，请恢复播放后重试，或更换音频文件。"
+        }
+    }
+
+    private func applyLanguagePreferences(_ next: PlaybackState) {
+        guard languageAudio || languageSubtitle, languageAttempts < 6, Date() >= nextLanguageCheck else { return }
+        nextLanguageCheck = Date().addingTimeInterval(0.8)
+        languageAttempts += 1
+        let probe = engine.mediaProbe()
+        if languageAudio, let id = preferences.audioLanguage.preferredID(in: probe, kind: .audio, available: next.audio) {
+            languageAudio = false
+            if id != next.audioID { engine.selectAudio(id) }
+        }
+        if languageSubtitle, !loadingSubtitle, !next.subtitles.isEmpty,
+           let id = preferences.subtitleLanguage.preferredID(in: probe, kind: .subtitle, available: next.subtitles) {
+            languageSubtitle = false
+            if id != next.subtitleID { engine.selectSubtitle(id) }
         }
     }
 
@@ -986,7 +1180,9 @@ final class PlayerModel: ObservableObject {
             self.subtitleFolder = found.folder
             self.subtitleFiles = found.names
             guard self.autoRestore else { return }
-            self.queuedSubtitle = found.restored
+            if movie.externalSubtitle != nil || self.preferences.autoSubtitles {
+                self.queuedSubtitle = found.restored
+            }
             if found.missing { self.message = "上次的外挂字幕无法访问，请重新加载字幕。视频可继续播放。" }
         }
     }
@@ -1073,13 +1269,18 @@ final class PlayerModel: ObservableObject {
     }
 
     func selectAudio(_ id: Int32) {
+        pendingAudio = nil
+        loadingAudio = false
+        languageAudio = false
         restoreAudio = nil
-        current?.audioID = id
+        // ID values assigned to external files are valid only for this VLC session.
+        if externalAudio[id] == nil { current?.audioID = id }
         engine.selectAudio(id)
         if settings.audioDelay != 0 { engine.setAudioDelay(milliseconds: settings.audioDelay) }
     }
 
     func selectSubtitle(_ id: Int32) {
+        languageSubtitle = false
         restoreSubtitle = nil
         autoRestore = false
         queuedSubtitle = nil
@@ -1146,6 +1347,11 @@ final class PlayerModel: ObservableObject {
         checkpoint()
         engine.close()
         video = nil
+        listeningInBackground = false
+        reloadAudio = nil
+        pendingAudio = nil
+        externalAudio = [:]
+        loadingAudio = false
         seekableDuration = 0
         lastVideoSize = .zero
         scrubTarget = nil

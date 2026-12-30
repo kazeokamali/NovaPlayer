@@ -79,7 +79,7 @@ struct MediaInfoView: View {
                                                 framing.mirror ? "镜像" : nil]))
         }
         block("声音", "waveform") {
-            field("当前音轨", state.audioLabel)
+            field("当前音轨", model.externalAudio[state.audioID]?.url.lastPathComponent ?? state.audioLabel)
             field("音频编码", audio?.codecLabel)
             field("音源格式", audio?.audioFormat)
             field("音频码率", audio?.rateLabel)
@@ -125,7 +125,7 @@ struct MediaInfoView: View {
         // VLC can list external subtitles or stream tracks only in its playback menus.
         ForEach(state.audio.filter { report.track(.audio, id: $0.id) == nil }) { track in
             block("音频  #\(track.id)", track.id == state.audioID ? "checkmark.circle.fill" : "circle") {
-                field("名称", track.name)
+                field(model.externalAudio[track.id] == nil ? "名称" : "外挂音轨", model.audioName(track))
             }
         }
         ForEach(state.subtitles.filter { report.track(.subtitle, id: $0.id) == nil }) { track in
@@ -188,7 +188,7 @@ struct MediaInfoView: View {
 
     private func trackName(_ track: MediaProbe.Track) -> String? {
         switch track.kind {
-        case .audio: state.audio.first { $0.id == track.id }?.name
+        case .audio: state.audio.first { $0.id == track.id }.map(model.audioName)
         case .subtitle: model.externalTracks[track.id]?.name ?? state.subtitles.first { $0.id == track.id }?.name
         default: nil
         }
