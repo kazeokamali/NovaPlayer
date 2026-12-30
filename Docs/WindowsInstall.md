@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.9.0 构建 15 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V0.9.1 构建 16 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.9.0-15\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.9.1-16\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -38,6 +38,12 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.9.0-15\NovaPlayer-unsigned.ip
 ## 五、用一分钟验收
 
 使用与原版相同的账户和应用标识覆盖安装，无需卸载。先调低音量。测试片约 12 秒，播完后可重播。
+
+1. 从首页选「播放测试片 → MKV」，点右上角锁形按钮，控件应立即消失。轻点画面，右侧小锁约 2 秒后会自行隐藏。再轻点画面并点小锁解除锁定。
+2. 在「控制窗口 → 播放 → 快进与后退」选 5 秒。等 12 秒测试片自然播完，点后退按钮，确认从第 7 秒附近重新播放。
+3. 再等到片尾，直接拖到进度条中间，松手后应从第 6 秒附近播放。点暂停，试着点进度条其他位置，确认仍然暂停。
+
+### 测试时间定位和片段书签
 
 1. 选「播放测试片 → MKV」，播放后点暂停。拖动进度条，手指稍停片刻，查看目标时间附近的预览图。
 2. 点进度条左边的时间，或点「… → 时间定位」。清空时间，输入 `5.5`，点「+0.1」再点「跳转」，检查画面是否来到 5.6 秒附近。
@@ -73,7 +79,7 @@ MKV 和 RTSP 不支持这个系统播放模式，普通播放时仍可定时停�
 
 播放内置 MP4，点「… → 投屏」，在系统播放器右下角选择 AirPlay 设备。如果没有电视，可以直接点「返回播放器」检查进度。MKV 请使用控制中心的「屏幕镜像」。
 
-打开首页「播放列表 → 加入两部测试片」，选择顺序连播，再点 Tracks.mkv。点底部书签图标，试试跳到「中段」并添加书签。播放结束后应自动切到 Pattern.mp4。点顶部的锁形图标可防止误碰控件，轻点画面再点「解除锁定」即可恢复。
+打开首页「播放列表 → 加入两部测试片」，选择顺序连播，再点 Tracks.mkv。点底部书签图标，试试跳到「中段」并添加书签。播放结束后应自动切到 Pattern.mp4。点顶部的锁形图标可防止误碰控件，轻点画面再点右侧小锁即可恢复。
 
 1. 先调低音量。点「播放测试片 → MKV · 双音轨与中英字幕」。内置样片约 12 秒，结束后可以重播。
 2. 点一下画面显示控件。点波形图标，切换 Low 和 High 两条音轨，音高应有明显变化。
@@ -126,4 +132,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.9.0-15/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.9.1-16/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
