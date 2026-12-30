@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.2.0 构建 5 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V0.3.0 构建 7 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.2.0-5\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.3.0-7\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -37,7 +37,7 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.2.0-5\NovaPlayer-unsigned.ipa
 
 ## 五、用一分钟验收
 
-升级后先看首页是否有「最近播放」和「位置」。点「播放测试片 → MKV」，播至约 5 秒后点左上角关闭，再点「Tracks.mkv」，选择从上次位置继续。若此前记住了续播方式，可在首页右上角改为「每次询问」。
+用原账户直接覆盖安装，保留旧版资料。升级后播放页右上角会出现相机图标。播放内置测试片，点相机确认预览显示 640 × 360，再试存入相册或分享。点「播放测试片 → MKV」，播至约 5 秒后点左上角关闭，再点「Tracks.mkv」，选择从上次位置继续。若此前记住了续播方式，可在首页右上角改为「每次询问」。
 
 1. 先调低音量。点「播放测试片 → MKV · 双音轨与中英字幕」。内置样片约 12 秒，结束后可以重播。
 2. 点一下画面显示控件。点波形图标，切换 Low 和 High 两条音轨，音高应有明显变化。
