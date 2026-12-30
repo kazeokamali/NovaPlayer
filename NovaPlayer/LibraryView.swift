@@ -28,7 +28,7 @@ enum Cover {
 struct LibraryView: View {
     @ObservedObject var model: PlayerModel
     let choose: (ImportKind) -> Void
-    private enum Section { case recent, playlist, places }
+    private enum Section { case recent, playlist, bookmarks, places }
     @State private var section: Section = .recent
     @State private var deleting: Movie?
     @State private var editing: Place?
@@ -71,11 +71,13 @@ struct LibraryView: View {
                             Picker("资料库", selection: $section) {
                                 Text("最近播放").tag(Section.recent)
                                 Text("播放列表").tag(Section.playlist)
+                                Text("书签").tag(Section.bookmarks)
                                 Text("位置").tag(Section.places)
                             }.pickerStyle(.segmented)
                         }
                         if filter != nil || section == .recent { recent }
                         else if section == .places { locations }
+                        else if section == .bookmarks { SavedMarksView(model: model) }
                         else { PlaylistView(model: model, addFiles: { choose(.enqueue) }) }
                     }
                 }
@@ -163,10 +165,18 @@ struct LibraryView: View {
                     if let time = movie.resumeTime {
                         Button("从 \(PlaybackState.clock(time)) 继续") { model.reopen(movie, mode: .resume) }
                     }
-                    Button("加入播放列表", systemImage: "text.badge.plus") {
-                        model.enqueue(movie)
-                        filter = nil
-                        section = .playlist
+                    Menu("加入播放列表", systemImage: "text.badge.plus") {
+                        ForEach(model.library.playlists) { list in
+                            Button {
+                                model.selectList(list.id)
+                                model.enqueue(movie)
+                                filter = nil
+                                section = .playlist
+                            } label: {
+                                Label(list.name, systemImage: list.items.contains(where: { $0.key == movie.key })
+                                      ? "checkmark" : "plus")
+                            }
+                        }
                     }
                     Button("从头开始") { model.reopen(movie, mode: .restart) }
                     if !movie.sample {
@@ -254,10 +264,15 @@ struct LibraryView: View {
         }.frame(minHeight: 44)
         Text(([listing.place.name] + listing.components).joined(separator: " › ")).font(.title3.bold())
         if listing.entries.contains(where: { !$0.directory }) {
-            Button {
-                section = .playlist
-                filter = nil
-                model.enqueueDirectory()
+            Menu {
+                ForEach(model.library.playlists) { list in
+                    Button(list.name) {
+                        model.selectList(list.id)
+                        section = .playlist
+                        filter = nil
+                        model.enqueueDirectory()
+                    }
+                }
             } label: {
                 Label("本层视频加入播放列表", systemImage: "text.badge.plus").font(.subheadline)
             }.buttonStyle(.bordered)
@@ -277,6 +292,78 @@ struct LibraryView: View {
             }.buttonStyle(.plain)
             Divider()
         }
+    }
+}
+
+private struct SavedMarksView: View {
+    @ObservedObject var model: PlayerModel
+    @State private var query = ""
+    @State private var name = ""
+    @State private var editing: MediaLibrary.SavedMark?
+    @State private var deleting: MediaLibrary.SavedMark?
+
+    var body: some View {
+        let results = model.library.savedMarks(matching: query)
+        LazyVStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索书签、影片或位置", text: $query)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }.accessibilityLabel("清除搜索")
+                }
+            }.padding(12).background(.white.opacity(0.07), in: .rect(cornerRadius: 12))
+            if results.isEmpty {
+                if query.isEmpty {
+                    ContentUnavailableView("还没有书签", systemImage: "bookmark",
+                        description: Text("播放本地视频时，点底部书签图标标记想重看的片段。"))
+                } else { ContentUnavailableView.search(text: query) }
+            } else {
+                Text("\(results.count) 个书签 · 点按即可从标记处播放").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(results) { entry in
+                HStack(spacing: 4) {
+                    Button { model.openMark(entry) } label: {
+                        HStack(spacing: 12) {
+                            VStack(spacing: 6) {
+                                Image(systemName: "bookmark.fill")
+                                Text(PlaybackState.clock(entry.mark.time)).font(.caption.monospacedDigit())
+                            }.frame(minWidth: 66, minHeight: 60).foregroundStyle(.mint)
+                                .background(.mint.opacity(0.11), in: .rect(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.mark.name).font(.subheadline.bold()).lineLimit(2)
+                                Text(entry.movie.name).font(.caption).lineLimit(1).truncationMode(.middle)
+                                Text(model.library.location(for: entry.movie))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            }.multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Menu {
+                        Button("修改名称", systemImage: "pencil") { name = entry.mark.name; editing = entry }
+                        Button("删除书签", systemImage: "trash", role: .destructive) { deleting = entry }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("管理书签 \(entry.mark.name)")
+                }
+                Divider()
+            }
+        }
+        .alert("修改书签名称", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
+               presenting: editing) { entry in
+            TextField("书签名称", text: $name)
+            Button("取消", role: .cancel) {}
+            Button("保存") { model.editSavedMark(entry, name: name) }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .confirmationDialog("删除这个书签？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible, presenting: deleting) { entry in
+            Button("删除书签", role: .destructive) { model.editSavedMark(entry, name: nil) }
+            Button("取消", role: .cancel) {}
+        } message: { entry in Text("\(entry.movie.name) · \(entry.mark.name)") }
     }
 }
 

@@ -5,11 +5,22 @@ struct PlaylistView: View {
     let addFiles: () -> Void
     var selected: () -> Void = {}
     @State private var confirmClear = false
+    @State private var query = ""
 
     private var items: [PlaylistItem] { model.playlist.items }
 
+    private var visibleItems: [(offset: Int, element: PlaylistItem)] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.enumerated().filter { term.isEmpty || $0.element.name.localizedStandardContains(term) ||
+            $0.element.location.localizedStandardContains(term) }
+    }
+
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 12) {
+            PlaylistSelector(model: model)
+            if model.currentKey == nil, let item = model.playlist.continuation(in: model.library) {
+                nextUp(item)
+            }
             HStack {
                 Button(action: addFiles) {
                     Label("添加视频", systemImage: "plus.circle.fill").foregroundStyle(.mint)
@@ -59,18 +70,42 @@ struct PlaylistView: View {
                     }.buttonStyle(.bordered)
                 }.padding(.vertical, 16).frame(maxWidth: .infinity)
             } else {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if items.count > 5 || !query.isEmpty {
+                    TextField("在当前列表搜索", text: $query).textFieldStyle(.roundedBorder)
+                }
+                let visible = visibleItems
+                if visible.isEmpty { ContentUnavailableView.search(text: query) }
+                ForEach(visible, id: \.element.id) { index, item in
                     playlistRow(item, index: index)
                     Divider()
                 }
-                Button("清空播放列表", role: .destructive) { confirmClear = true }
+                Button("清空当前列表", role: .destructive) { confirmClear = true }
                     .font(.subheadline).frame(maxWidth: .infinity, minHeight: 40)
-                    .confirmationDialog("清空播放列表？", isPresented: $confirmClear, titleVisibility: .visible) {
+                    .disabled(!query.isEmpty)
+                    .confirmationDialog("清空「\(model.playlist.name)」中的全部视频？", isPresented: $confirmClear, titleVisibility: .visible) {
                         Button("清空列表", role: .destructive) { model.clearPlaylist() }
                         Button("取消", role: .cancel) {}
                     } message: { Text("视频文件、观看记录和书签都会保留。") }
             }
         }
+        .onChange(of: model.playlist.id) { _, _ in query = "" }
+    }
+
+    private func nextUp(_ item: PlaylistItem) -> some View {
+        let resume = model.library.movies.first { $0.key == item.key }?.resumeTime
+        return Button { model.continuePlaylist() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.mint)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(resume.map { "从 \(PlaybackState.clock($0)) 继续" } ??
+                         (item.key == model.playlist.lastPlayedKey ? "从头播放" : "接着看下一部"))
+                        .font(.caption.bold()).foregroundStyle(.mint)
+                    Text(item.name).font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }.padding(12).background(.mint.opacity(0.1), in: .rect(cornerRadius: 12))
+        }.buttonStyle(.plain)
     }
 
     private func playNeighbor(_ delta: Int) {
@@ -94,11 +129,28 @@ struct PlaylistView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name).font(.subheadline.bold()).foregroundStyle(current ? Color.mint : .primary)
                         Text(item.location).font(.caption).foregroundStyle(.secondary)
+                        if let movie = model.library.movies.first(where: { $0.key == item.key }), movie.duration > 0 {
+                            HStack {
+                                ProgressView(value: min(1, max(0, movie.elapsed / movie.duration))).tint(.mint)
+                                Text(movie.finished ? "已看完" : PlaybackState.clock(movie.elapsed))
+                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                            }
+                        }
                     }.lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle()).frame(minHeight: 46)
             }.buttonStyle(.plain)
             Menu {
+                if model.library.otherPlaylists?.isEmpty == false {
+                    Menu("复制到其他列表", systemImage: "text.badge.plus") {
+                        ForEach(model.library.playlists.filter { $0.id != model.playlist.id }) { list in
+                            let present = list.items.contains { $0.key == item.key }
+                            Button { model.copyItem(item, to: list.id) } label: {
+                                Label(list.name, systemImage: present ? "checkmark" : "plus")
+                            }.disabled(present)
+                        }
+                    }
+                }
                 Button("移到最前", systemImage: "arrow.up.to.line") { model.moveItem(item.key, by: -index) }
                     .disabled(index == 0)
                 Button("上移", systemImage: "arrow.up") { model.moveItem(item.key, by: -1) }.disabled(index == 0)
@@ -109,6 +161,68 @@ struct PlaylistView: View {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("管理 \(item.name)")
         }
+    }
+}
+
+private struct PlaylistSelector: View {
+    @ObservedObject var model: PlayerModel
+    @State private var editing = false
+    @State private var renaming = false
+    @State private var name = ""
+    @State private var deleting = false
+
+    private var list: Playlist { model.playlist }
+    private var validName: String? {
+        model.library.listName(name, except: renaming ? list.id : nil)
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Menu {
+                ForEach(model.library.playlists) { option in
+                    Button { model.selectList(option.id) } label: {
+                        Label("\(option.name) · \(option.items.count) 部",
+                              systemImage: option.id == list.id ? "checkmark" : "list.bullet")
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(list.name).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption.bold())
+                    Text("\(list.items.count) 部").font(.caption).foregroundStyle(.secondary).fixedSize()
+                }.frame(minHeight: 44)
+            }
+            Spacer(minLength: 0)
+            Button { presentEditor(rename: false) } label: {
+                Label("新建", systemImage: "plus").font(.subheadline.bold()).fixedSize().frame(minHeight: 44)
+            }
+            if list.identity != nil {
+                Menu {
+                    Button("修改名称", systemImage: "pencil") { presentEditor(rename: true) }
+                    Button("删除列表", systemImage: "trash", role: .destructive) { deleting = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 40, height: 44)
+                }.accessibilityLabel("管理当前列表")
+            }
+        }
+        .alert(renaming ? "修改列表名称" : "新建播放列表", isPresented: $editing) {
+            TextField("例如 旅行纪录片", text: $name)
+            Button("取消", role: .cancel) {}
+            Button(renaming ? "保存" : "创建") {
+                guard let validName else { return }
+                if renaming { model.renameList(validName) } else { model.createList(validName) }
+            }.disabled(validName == nil)
+        } message: { Text("名称最长 40 个字符，不能与已有列表重名。") }
+        .confirmationDialog("删除「\(list.name)」？", isPresented: $deleting, titleVisibility: .visible) {
+            Button("删除列表", role: .destructive) { model.deleteList() }
+            Button("取消", role: .cancel) {}
+        } message: { Text("仅删除这个列表。原视频、最近播放、书签和其他列表都会保留。") }
+    }
+
+    private func presentEditor(rename: Bool) {
+        renaming = rename
+        name = rename ? list.name : ""
+        editing = true
     }
 }
 

@@ -241,6 +241,12 @@ final class PlayerModel: ObservableObject {
 
     func removeMovie(_ movie: Movie) {
         library.movies.removeAll { $0.id == movie.id }
+        if library.playlist?.lastPlayedKey == movie.key { library.playlist?.lastPlayedKey = nil }
+        if let indices = library.otherPlaylists?.indices {
+            for i in indices where library.otherPlaylists?[i].lastPlayedKey == movie.key {
+                library.otherPlaylists?[i].lastPlayedKey = nil
+            }
+        }
         Cover.remove(movie.id)
         save()
     }
@@ -288,10 +294,45 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    var playlist: Playlist { library.playlist ?? Playlist() }
+    var playlist: Playlist { library.currentList }
     var listIndex: Int? { playlist.items.firstIndex { $0.key == currentKey } }
 
-    private func commitList(_ list: Playlist) {
+    private func switchList(_ change: (inout MediaLibrary) -> Bool) {
+        guard !busy, pending == nil else { return }
+        // Keep the current video playing, but don't advance into an unrelated list.
+        if playingList { checkpoint() }
+        guard change(&library) else { return }
+        playingList = false
+        save()
+    }
+
+    func selectList(_ id: String) {
+        guard id != playlist.id else { return }
+        switchList { $0.selectList(id) }
+    }
+
+    func createList(_ name: String) { switchList { $0.createList(name) } }
+    func deleteList() { switchList { $0.deleteCurrentList() } }
+
+    func renameList(_ name: String) {
+        if library.renameList(name) { save() }
+    }
+
+    func copyItem(_ item: PlaylistItem, to id: String) {
+        guard !item.key.hasPrefix("network:"),
+              let i = library.otherPlaylists?.firstIndex(where: { $0.id == id }) else { return }
+        library.otherPlaylists?[i].append([item])
+        save()
+    }
+
+    func continuePlaylist() {
+        guard let item = playlist.continuation(in: library) else { return }
+        reopen(item.movie(in: library), mode: .resume, fromPlaylist: true)
+    }
+
+    private func commitList(_ updated: Playlist) {
+        var list = updated
+        if let key = list.lastPlayedKey, !list.items.contains(where: { $0.key == key }) { list.lastPlayedKey = nil }
         library.playlist = list
         if listIndex == nil { playingList = false }
         save()
@@ -315,7 +356,11 @@ final class PlayerModel: ObservableObject {
         commitList(list)
     }
 
-    func clearPlaylist() { commitList(Playlist(order: playlist.order)) }
+    func clearPlaylist() {
+        var list = playlist
+        list.items.removeAll()
+        commitList(list)
+    }
 
     func enqueue(_ movie: Movie) {
         guard !movie.key.hasPrefix("network:") else { return }
@@ -328,6 +373,7 @@ final class PlayerModel: ObservableObject {
         guard !isNetwork, let current else { return }
         enqueue(current)
         playingList = true
+        checkpoint()
     }
 
     func enqueueFiles(_ urls: [URL]) {
@@ -374,6 +420,7 @@ final class PlayerModel: ObservableObject {
         guard !busy else { return }
         if item.key == currentKey {
             playingList = true
+            checkpoint()
             if state.phase == .ended || state.phase == .failed { restart(at: 0) }
             return
         }
@@ -443,7 +490,30 @@ final class PlayerModel: ObservableObject {
         else if state.canSeek { seek(time) }
     }
 
-    func reopen(_ movie: Movie, mode: ResumeMode? = nil, fromPlaylist: Bool = false) {
+    func openMark(_ entry: MediaLibrary.SavedMark) {
+        guard let movie = library.movies.first(where: { $0.id == entry.movie.id }),
+              let mark = movie.marks?.first(where: { $0.id == entry.id }),
+              mark.time.isFinite, mark.time >= 0 else { return }
+        reopen(movie, mode: .restart, position: mark.time)
+    }
+
+    func editSavedMark(_ entry: MediaLibrary.SavedMark, name: String?) {
+        guard let i = library.movies.firstIndex(where: { $0.id == entry.movie.id }),
+              var items = library.movies[i].marks,
+              let j = items.firstIndex(where: { $0.id == entry.id }) else { return }
+        if let name {
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return }
+            items[j].name = clean
+        } else {
+            items.remove(at: j)
+        }
+        library.movies[i].marks = items
+        if current?.id == entry.movie.id { current?.marks = items; marks = items }
+        save()
+    }
+
+    func reopen(_ movie: Movie, mode: ResumeMode? = nil, fromPlaylist: Bool = false, position: Double? = nil) {
         guard !busy else { return }
         let place = library.places.first { $0.id == movie.folderID }
         busy = true
@@ -459,7 +529,8 @@ final class PlayerModel: ObservableObject {
                 else { message = "无法访问「\(movie.name)」。请重新连接设备或将原文件重新加入列表。" }
                 return
             }
-            prepare(file, previous: movie, place: place, relative: movie.relativePath, mode: mode, fromPlaylist: fromPlaylist)
+            prepare(file, previous: movie, place: place, relative: movie.relativePath, mode: mode,
+                    fromPlaylist: fromPlaylist, position: position)
         }
     }
 
@@ -499,7 +570,7 @@ final class PlayerModel: ObservableObject {
     }
 
     private func prepare(_ file: OpenFile, previous: Movie? = nil, place: Place? = nil,
-                         relative: String? = nil, mode: ResumeMode? = nil, fromPlaylist: Bool = false) {
+                         relative: String? = nil, mode: ResumeMode? = nil, fromPlaylist: Bool = false, position: Double? = nil) {
         guard file.readable else { message = "无法读取视频。请确认已下载并重新选择。"; return }
         let url = file.url
         let sample = url.deletingLastPathComponent().path == Bundle.main.bundlePath
@@ -522,7 +593,9 @@ final class PlayerModel: ObservableObject {
         if !sample { movie.bookmark = (try? file.bookmark()) ?? movie.bookmark }
         let request = PendingMovie(file: file, movie: movie, fromPlaylist: fromPlaylist)
         let behavior = mode ?? library.mode
-        if movie.resumeTime != nil && behavior == .ask {
+        if let position {
+            start(request, resume: false, position: position)
+        } else if movie.resumeTime != nil && behavior == .ask {
             pending = request
         } else {
             start(request, resume: behavior == .resume)
@@ -536,7 +609,7 @@ final class PlayerModel: ObservableObject {
         start(request, resume: resume)
     }
 
-    private func start(_ request: PendingMovie, resume: Bool) {
+    private func start(_ request: PendingMovie, resume: Bool, position: Double? = nil) {
         let carryTimer = request.fromPlaylist && playingList && sleepPlan != .endOfItem ? sleepPlan : nil
         close()
         if let carryTimer { setSleepPlan(carryTimer) }
@@ -547,7 +620,7 @@ final class PlayerModel: ObservableObject {
         marks = request.movie.marks ?? []
         playingList = request.fromPlaylist
         title = request.movie.name
-        pendingSeek = resume ? request.movie.resumeTime : nil
+        pendingSeek = position ?? (resume ? request.movie.resumeTime : nil)
         restoreAudio = request.movie.audioID
         restoreSubtitle = request.movie.subtitleID
         restoring = true
@@ -815,11 +888,11 @@ final class PlayerModel: ObservableObject {
         guard !isNetwork, var movie = current, pendingSeek == nil, state.duration > 0 || movie.duration > 0,
               state.phase == .playing || state.phase == .paused || state.phase == .ended else { return }
         movie.settings = settings
-        if let old = library.movies.first(where: { $0.id == movie.id }), old.key != movie.key,
-           var list = library.playlist, let index = list.items.firstIndex(where: { $0.key == old.key }) {
-            list.items[index] = PlaylistItem(movie)
-            list.items = list.items.enumerated().filter { $0.offset == index || $0.element.key != movie.key }.map(\.element)
-            library.playlist = list
+        if let old = library.movies.first(where: { $0.id == movie.id }), old.key != movie.key {
+            library.relocate(old.key, to: movie)
+        }
+        if playingList, listIndex != nil, playlist.lastPlayedKey != movie.key {
+            library.playlist?.lastPlayedKey = movie.key
         }
         movie.record(state)
         movie.lastPlayed = Date()

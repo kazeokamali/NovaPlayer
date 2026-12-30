@@ -122,6 +122,38 @@ final class PlaybackTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedMarkOpensRealMKVAtMarkedTime() async throws {
+        let engine = VLCEngine()
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        var library = MediaLibrary()
+        var movie = Movie(key: "sample:Tracks.mkv", name: "Tracks.mkv", location: "内置测试片")
+        movie.marks = [VideoMark(name: "结尾", time: 8)]
+        movie.duration = 12
+        movie.elapsed = 4
+        library.put(movie)
+        try library.save(to: store)
+        let model = PlayerModel(engine: engine, storage: store)
+        defer {
+            model.close()
+            engine.surface.removeFromSuperview()
+            try? FileManager.default.removeItem(at: store)
+        }
+        model.openMark(try XCTUnwrap(library.savedMarks(matching: "结尾").first))
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && state.elapsed >= 7.8 && state.elapsed < 10.5
+        }
+        XCTAssertNil(model.pending)
+        XCTAssertEqual(model.library.mode, .ask)
+        XCTAssertFalse(model.playingList)
+        XCTAssertEqual(model.marks.first?.time, 8)
+    }
+
+    @MainActor
     func testRealSubtitleRestoresByFileAndHonorsOff() async throws {
         let store = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let engine = VLCEngine()
@@ -377,6 +409,160 @@ final class LibraryTests: XCTestCase {
         ])
         XCTAssertEqual(chapters.map(\.name), ["开场", "章节 1"])
         XCTAssertEqual(chapters.map(\.time), [5, 30.5])
+    }
+
+    func testV07PlaylistMigrationAndListNames() throws {
+        let old = """
+        {"movies":[],"places":[],"mode":"每次询问","playlist":{"order":"播完停止",
+         "items":[{"key":"sample:Tracks.mkv","name":"Tracks.mkv","location":"内置测试片"}]}}
+        """
+        var library = try JSONDecoder().decode(MediaLibrary.self, from: Data(old.utf8))
+        let original = library.currentList
+        XCTAssertEqual(original.name, "默认列表")
+        XCTAssertEqual(original.order, .stop)
+        XCTAssertEqual(original.items.first?.name, "Tracks.mkv")
+        XCTAssertFalse(library.createList("  "))
+        XCTAssertFalse(library.createList(" 默认列表 "))
+        XCTAssertFalse(library.createList(String(repeating: "字", count: 41)))
+        XCTAssertFalse(library.renameList("无效"))
+        XCTAssertFalse(library.deleteCurrentList())
+        XCTAssertTrue(library.createList("  Swift  "))
+        let swiftID = library.currentList.id
+        XCTAssertEqual(library.currentList.name, "Swift")
+        XCTAssertFalse(library.createList("swift"))
+        XCTAssertTrue(library.createList("旅行"))
+        XCTAssertFalse(library.renameList("Swift"))
+        XCTAssertTrue(library.renameList("旅行 2"))
+        let store = try temporaryDirectory().appendingPathComponent("migration.json")
+        try library.save(to: store)
+        library = try MediaLibrary.load(from: store)
+        XCTAssertEqual(library.currentList.name, "旅行 2")
+        XCTAssertEqual(library.playlists.count, 3)
+        XCTAssertEqual(library.playlists.first?.id, original.id)
+        XCTAssertTrue(library.deleteCurrentList())
+        XCTAssertEqual(library.currentList.items.first?.name, "Tracks.mkv")
+        XCTAssertTrue(library.selectList(swiftID))
+        XCTAssertEqual(library.currentList.name, "Swift")
+        XCTAssertEqual(library.playlists.count, 2)
+    }
+
+    func testListRelocationAndContinuationAcrossAllQueues() throws {
+        var library = MediaLibrary()
+        let old = Movie(key: "/old/a.mp4", name: "a.mp4", location: "old")
+        var relocated = old
+        relocated.key = "/new/a.mp4"
+        relocated.location = "new"
+        let next = Movie(key: "/new/b.mp4", name: "b.mp4", location: "new")
+        let before = PlaylistItem(old)
+        var list = Playlist()
+        list.append([before, PlaylistItem(next)])
+        list.lastPlayedKey = old.key
+        library.playlist = list
+        XCTAssertTrue(library.createList("课程"))
+        library.playlist?.append([before, PlaylistItem(relocated), PlaylistItem(next)])
+        library.playlist?.lastPlayedKey = old.key
+        library.relocate(old.key, to: relocated)
+        library.put(relocated)
+        for queue in library.playlists {
+            XCTAssertEqual(queue.items.map(\.key), [relocated.key, next.key])
+            XCTAssertEqual(queue.lastPlayedKey, relocated.key)
+            XCTAssertEqual(queue.continuation(in: library)?.key, relocated.key)
+        }
+        relocated.finished = true
+        library.put(relocated)
+        XCTAssertEqual(library.currentList.continuation(in: library)?.key, next.key)
+        library.playlist?.order = .stop
+        XCTAssertNil(library.currentList.continuation(in: library))
+        library.playlist?.order = .repeatOne
+        XCTAssertEqual(library.currentList.continuation(in: library)?.key, relocated.key)
+    }
+
+    @MainActor
+    func testPlaylistIsolationCopyAndSwitchWhilePlaying() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("lists.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let original = model.playlist.id
+        model.setOrder(.repeatOne)
+        model.createList("教学")
+        let course = model.playlist.id
+        model.setOrder(.stop)
+        model.open(url, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 6, duration: 12, canSeek: true)
+        model.refresh()
+        model.addMark()
+        model.includeCurrent()
+        let first = try XCTUnwrap(model.playlist.items.first)
+        model.copyItem(first, to: original)
+        model.copyItem(first, to: original)
+        XCTAssertTrue(model.playingList)
+        model.selectList(original)
+        XCTAssertFalse(model.playingList)
+        XCTAssertEqual(model.title, "Tracks.mkv")
+        XCTAssertEqual(engine.state.phase, .playing)
+        XCTAssertEqual(model.playlist.order, .repeatOne)
+        XCTAssertEqual(model.playlist.items.count, 1)
+        XCTAssertNil(model.playlist.lastPlayedKey)
+        model.close()
+        model.selectList(course)
+        model.renameList("课堂")
+        let restored = PlayerModel(engine: engine, storage: store)
+        XCTAssertEqual(restored.playlist.name, "课堂")
+        XCTAssertEqual(restored.playlist.order, .stop)
+        XCTAssertEqual(restored.playlist.lastPlayedKey, first.key)
+        restored.continuePlaylist()
+        for _ in 0..<100 {
+            if !restored.busy { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(restored.pending)
+        XCTAssertTrue(restored.playingList)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        restored.refresh()
+        XCTAssertEqual(engine.target, 6)
+        engine.state.elapsed = 6
+        restored.refresh()
+        restored.close()
+        restored.clearPlaylist()
+        XCTAssertEqual(restored.playlist.id, course)
+        XCTAssertEqual(restored.playlist.order, .stop)
+        XCTAssertNil(restored.playlist.lastPlayedKey)
+        restored.deleteList()
+        XCTAssertEqual(restored.playlist.id, original)
+        XCTAssertEqual(restored.playlist.items.count, 1)
+        XCTAssertEqual(restored.library.movies.first?.marks?.count, 1)
+        XCTAssertEqual(restored.library.movies.first?.resumeTime, 6)
+    }
+
+    @MainActor
+    func testSavedMarkSearchAndEditPreserveProgress() throws {
+        let store = try temporaryDirectory().appendingPathComponent("search.json")
+        var library = MediaLibrary()
+        let place = Place(path: "/home", bookmark: Data(), alias: "网课")
+        library.places = [place]
+        var a = Movie(key: "a", name: "Swift.mp4", location: "home", folderID: place.id, relativePath: "基础/Swift.mp4")
+        let b = Movie(key: "b", name: "movie.mkv", location: "资料", marks: [VideoMark(name: "开场", time: 1)])
+        a.elapsed = 65
+        a.duration = 100
+        a.marks = [VideoMark(name: "开场", time: 0), VideoMark(name: "闭包", time: 20)]
+        library.put(a)
+        library.put(b)
+        try library.save(to: store)
+        let model = PlayerModel(engine: TestEngine(), storage: store)
+        XCTAssertEqual(model.library.savedMarks(matching: " 开场 ").count, 2)
+        XCTAssertEqual(model.library.savedMarks(matching: "swift").count, 2)
+        XCTAssertEqual(model.library.savedMarks(matching: "网课").count, 2)
+        XCTAssertEqual(model.library.savedMarks(matching: "基础").count, 2)
+        let entry = try XCTUnwrap(model.library.savedMarks(matching: "闭包").first)
+        model.editSavedMark(entry, name: "  语法  ")
+        XCTAssertEqual(model.library.savedMarks(matching: "语法").first?.mark.name, "语法")
+        model.editSavedMark(entry, name: nil)
+        let loaded = try MediaLibrary.load(from: store)
+        XCTAssertEqual(loaded.savedMarks(matching: "").count, 2)
+        XCTAssertEqual(loaded.movies.map(\.key), ["b", "a"])
+        XCTAssertEqual(loaded.movies.last?.resumeTime, 65)
+        XCTAssertEqual(loaded.movies.last?.lastPlayed, a.lastPlayed)
     }
 
     func testPlaylistOrderingModesAndIndependentHistory() throws {

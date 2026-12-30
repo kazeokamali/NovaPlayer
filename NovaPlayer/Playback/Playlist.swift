@@ -71,9 +71,33 @@ struct PlaylistItem: Codable, Identifiable {
     }
 }
 
-struct Playlist: Codable {
+struct Playlist: Codable, Identifiable {
+    // Legacy single queues decode with no identity and keep the stable default ID.
+    struct Identity: Codable {
+        var id = UUID()
+        var name: String
+    }
+
+    var identity: Identity?
     var items: [PlaylistItem] = []
     var order: PlayOrder = .sequential
+    var lastPlayedKey: String?
+    var id: String { identity?.id.uuidString ?? "default" }
+    var name: String { identity?.name ?? "默认列表" }
+
+    mutating func relocate(_ oldKey: String, to movie: Movie) {
+        guard let index = items.firstIndex(where: { $0.key == oldKey }) else { return }
+        items[index] = PlaylistItem(movie)
+        items = items.enumerated().filter { $0.offset == index || $0.element.key != movie.key }.map(\.element)
+        if lastPlayedKey == oldKey { lastPlayedKey = movie.key }
+    }
+
+    func continuation(in library: MediaLibrary) -> PlaylistItem? {
+        guard let key = lastPlayedKey, let item = items.first(where: { $0.key == key }),
+              let movie = library.movies.first(where: { $0.key == key }) else { return nil }
+        if movie.finished { return target(from: key, automatic: true) }
+        return item
+    }
 
     mutating func append(_ additions: [PlaylistItem]) {
         var indexes = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.key, $0) })

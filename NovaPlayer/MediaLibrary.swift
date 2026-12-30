@@ -55,7 +55,85 @@ struct MediaLibrary: Codable {
     var mode: ResumeMode = .ask
     var defaults: PlaybackSettings?
     var playlist: Playlist?
+    var otherPlaylists: [Playlist]?
     var networkFavorites: [NetworkFavorite]?
+
+    var currentList: Playlist { playlist ?? Playlist() }
+
+    var playlists: [Playlist] {
+        ([currentList] + (otherPlaylists ?? [])).sorted {
+            if $0.identity == nil || $1.identity == nil { return $0.identity == nil && $1.identity != nil }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func listName(_ raw: String, except id: String? = nil) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 40, name.rangeOfCharacter(from: .controlCharacters) == nil,
+              !playlists.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame })
+        else { return nil }
+        return name
+    }
+
+    @discardableResult
+    mutating func selectList(_ id: String) -> Bool {
+        guard var others = otherPlaylists, let index = others.firstIndex(where: { $0.id == id }) else { return false }
+        let previous = currentList
+        playlist = others[index]
+        others[index] = previous
+        otherPlaylists = others
+        return true
+    }
+
+    @discardableResult
+    mutating func createList(_ raw: String) -> Bool {
+        guard let name = listName(raw) else { return false }
+        let previous = currentList
+        otherPlaylists = (otherPlaylists ?? []) + [previous]
+        playlist = Playlist(identity: .init(name: name))
+        return true
+    }
+
+    @discardableResult
+    mutating func renameList(_ raw: String) -> Bool {
+        guard currentList.identity != nil, let name = listName(raw, except: currentList.id) else { return false }
+        playlist?.identity?.name = name
+        return true
+    }
+
+    @discardableResult
+    mutating func deleteCurrentList() -> Bool {
+        let deleting = currentList
+        guard deleting.identity != nil, selectList(Playlist().id) else { return false }
+        otherPlaylists?.removeAll { $0.id == deleting.id }
+        return true
+    }
+
+    mutating func relocate(_ key: String, to movie: Movie) {
+        playlist?.relocate(key, to: movie)
+        if let indices = otherPlaylists?.indices {
+            for i in indices { otherPlaylists?[i].relocate(key, to: movie) }
+        }
+    }
+
+    struct SavedMark: Identifiable {
+        let movie: Movie
+        let mark: VideoMark
+        var id: UUID { mark.id }
+    }
+
+    func savedMarks(matching input: String) -> [SavedMark] {
+        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return movies.flatMap { movie -> [SavedMark] in
+            guard let marks = movie.marks, !marks.isEmpty else { return [] }
+            let all = query.isEmpty || movie.name.localizedStandardContains(query) ||
+                location(for: movie).localizedStandardContains(query)
+            return marks.compactMap { mark in
+                guard all || mark.name.localizedStandardContains(query) else { return nil }
+                return SavedMark(movie: movie, mark: mark)
+            }
+        }
+    }
 
     var orderedPlaces: [Place] {
         places.sorted { a, b in a.pinned == b.pinned ? a.visited > b.visited : a.pinned }
