@@ -1,30 +1,64 @@
 import SwiftUI
 import AVKit
 
+enum SystemPlaybackMode {
+    case airPlay, multitasking
+}
+
 @MainActor
-final class AirPlaySession: ObservableObject, Identifiable {
+final class SystemPlaybackSession: NSObject, ObservableObject, Identifiable, AVPlayerViewControllerDelegate {
     let id = UUID()
     let player = AVPlayer()
     let file: OpenFile
     let origin: Double
-    let wasPlaying: Bool
+    let mode: SystemPlaybackMode
+    private(set) var playWhenReady: Bool
     @Published private(set) var ready = false
     @Published private(set) var external = false
     @Published private(set) var failure: String?
+    @Published private(set) var floating = false
+    @Published private(set) var pipIssue: String?
+    @Published var backgroundAudio: Bool {
+        didSet { applyBackgroundPolicy() }
+    }
     private var stopped = false
+    private var endObserver: NSObjectProtocol?
+    private var reachedEnd = false
 
-    init(file: OpenFile, position: Double, playing: Bool) {
+    init(file: OpenFile, position: Double, playing: Bool, mode: SystemPlaybackMode, rate: Float) {
         self.file = file
         origin = position
-        wasPlaying = playing
-        player.allowsExternalPlayback = true
-        player.usesExternalPlaybackWhileExternalScreenIsActive = true
+        playWhenReady = playing
+        self.mode = mode
+        backgroundAudio = mode == .multitasking
+        super.init()
+        player.allowsExternalPlayback = mode == .airPlay
+        player.usesExternalPlaybackWhileExternalScreenIsActive = mode == .airPlay
+        player.defaultRate = rate
+        applyBackgroundPolicy()
+    }
+
+    private func applyBackgroundPolicy() {
+        player.audiovisualBackgroundPlaybackPolicy = backgroundAudio ? .continuesIfPossible : .automatic
+    }
+
+    func enterBackground() {
+        if !backgroundAudio && !floating { pause() }
+    }
+
+    func pause() {
+        playWhenReady = false
+        player.pause()
     }
 
     func prepare() async {
         guard !stopped, player.currentItem == nil else { return }
         let item = AVPlayerItem(url: file.url)
         player.replaceCurrentItem(with: item)
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.reachedEnd = true }
+        }
         do {
             for _ in 0..<150 {
                 try Task.checkCancellation()
@@ -37,20 +71,20 @@ final class AirPlaySession: ObservableObject, Identifiable {
                     }
                     guard !Task.isCancelled, !stopped else { return }
                     ready = true
-                    if wasPlaying { player.play() }
+                    if playWhenReady { player.play() }
                     return
                 }
                 try await Task.sleep(for: .milliseconds(100))
             }
         } catch { return }
-        failure = "系统无法播放这个片源。可返回 NovaPlayer 继续观看，或使用屏幕镜像。"
+        failure = "系统无法播放这个片源。请返回 NovaPlayer 继续观看。"
     }
 
     func monitor() async {
         await prepare()
         while ready && !stopped && !Task.isCancelled {
             if player.currentItem?.status == .failed {
-                failure = "系统播放中断，请返回播放器或检查接收设备。"
+                failure = "系统播放中断，请返回播放器或检查网络。"
                 break
             }
             if external != player.isExternalPlaybackActive { external = player.isExternalPlaybackActive }
@@ -63,11 +97,67 @@ final class AirPlaySession: ObservableObject, Identifiable {
         return ready && seconds.isFinite && seconds >= 0 ? seconds : nil
     }
 
+    var ended: Bool {
+        guard reachedEnd else { return false }
+        if player.rate != 0 || (elapsed ?? 0) + 0.2 < (player.currentItem?.duration.seconds ?? 0) {
+            reachedEnd = false
+        }
+        return reachedEnd
+    }
+
     func stop() {
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
         stopped = true
-        player.pause()
+        pause()
         player.allowsExternalPlayback = false
         player.replaceCurrentItem(with: nil)
+    }
+
+    func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        floating = true
+        pipIssue = nil
+    }
+
+    func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(
+        _ playerViewController: AVPlayerViewController
+    ) -> Bool { false }
+
+    func playerViewController(_ playerViewController: AVPlayerViewController,
+                              failedToStartPictureInPictureWithError error: Error) {
+        floating = false
+        pipIssue = "无法启动画中画，请检查设备支持和当前片源。仍可使用后台音频。"
+    }
+
+    func playerViewController(_ playerViewController: AVPlayerViewController,
+                              restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
+        // The inline player remains mounted in its sheet throughout PiP.
+        completion(!stopped && playerViewController.player === player)
+    }
+
+    func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        floating = false
+    }
+}
+
+private struct NativePlayer: UIViewControllerRepresentable {
+    let session: SystemPlaybackSession
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.delegate = session
+        controller.player = session.player
+        controller.allowsPictureInPicturePlayback = session.mode == .multitasking
+        controller.canStartPictureInPictureAutomaticallyFromInline = false
+        controller.updatesNowPlayingInfoCenter = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+        controller.delegate = nil
+        controller.player = nil
     }
 }
 
@@ -83,32 +173,48 @@ private struct RoutePicker: UIViewRepresentable {
     func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }
 
-struct AirPlayView: View {
-    @ObservedObject var session: AirPlaySession
+struct SystemPlaybackView: View {
+    @ObservedObject var session: SystemPlaybackSession
+    @ObservedObject var model: PlayerModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var multitasking: Bool { session.mode == .multitasking }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
-                Label("AirPlay", systemImage: "airplayvideo").font(.headline)
+                Label(multitasking ? "画中画与后台" : "AirPlay", systemImage: multitasking ? "pip" : "airplayvideo")
+                    .font(.headline)
                 Spacer()
-                Button("返回播放器") { dismiss() }.frame(minHeight: 44)
+                Button("返回播放器") { dismiss() }.frame(minHeight: 44).disabled(session.floating)
             }
             if let failure = session.failure {
-                ContentUnavailableView("无法投送", systemImage: "airplayvideo", description: Text(failure))
+                ContentUnavailableView("无法使用系统播放", systemImage: "play.slash", description: Text(failure))
             } else if session.ready {
-                VideoPlayer(player: session.player)
+                NativePlayer(session: session)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
                     .clipShape(.rect(cornerRadius: 14))
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(session.external ? "正在外部设备播放" : "选择 AirPlay 设备").font(.headline)
-                        Text("点右侧图标，选择同一网络中的电视或 Apple TV。")
-                            .font(.caption).foregroundStyle(.secondary)
+                if multitasking {
+                    HStack(spacing: 14) {
+                        Toggle("后台音频", isOn: $session.backgroundAudio).fixedSize()
+                        Spacer(minLength: 0)
+                        SleepMenu(model: model, compact: true)
+                    }.font(.subheadline)
+                    Text(instructions)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(session.external ? "正在外部设备播放" : "选择 AirPlay 设备").font(.headline)
+                            Text("点右侧图标，选择同一网络中的电视或 Apple TV。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        RoutePicker().frame(width: 54, height: 48)
+                            .background(.mint.opacity(0.15), in: .rect(cornerRadius: 12))
                     }
-                    Spacer()
-                    RoutePicker().frame(width: 54, height: 48)
-                        .background(.mint.opacity(0.15), in: .rect(cornerRadius: 12))
                 }
             } else {
                 Spacer()
@@ -116,7 +222,20 @@ struct AirPlayView: View {
                 Spacer()
             }
         }
-        .padding()
+        .padding(.horizontal)
+        .padding(.vertical, verticalSizeClass == .compact ? 0 : 12)
+        .interactiveDismissDisabled(session.floating)
         .task { await session.monitor() }
+    }
+
+    private var instructions: String {
+        if let issue = session.pipIssue { return issue }
+        if session.floating { return "正在画中画播放。点小窗中的还原按钮，回到这里切换播放器。" }
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            return "当前设备不支持画中画。开启后台音频后可锁屏收听。"
+        }
+        return session.backgroundAudio
+            ? "轻点视频，点系统画中画按钮开启小窗。锁屏或切换应用可继续听声音。"
+            : "轻点视频，点系统画中画按钮开启小窗。未开启小窗时，切到后台会暂停。"
     }
 }

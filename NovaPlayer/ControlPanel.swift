@@ -112,10 +112,15 @@ struct ControlPanel: View {
 
     private var mainMenu: some View {
         VStack(spacing: 4) {
-            row("投屏", "airplayvideo", model.supportsAirPlay ? "AirPlay" : "屏幕镜像指南") {
+            row("投屏", "airplayvideo", model.supportsSystemPlayback ? "AirPlay" : "屏幕镜像指南") {
                 page = nil
-                model.beginAirPlay()
+                model.beginSystemPlayback(.airPlay)
             }.disabled(!ready || model.capturing)
+            row("画中画与后台", "pip", model.supportsSystemPlayback ? "系统播放" : "格式说明") {
+                page = nil
+                model.beginSystemPlayback(.multitasking)
+            }.disabled(!ready || model.capturing)
+            SleepMenu(model: model).disabled(!ready)
             row("网络播放", "globe", "直链与 WebDAV") { page = nil; model.showNetwork() }
             row("播放列表", PanelPage.playlist.icon, "\(model.playlist.items.count) 部") { page = .playlist }
             row("章节与书签", PanelPage.points.icon, "\(model.marks.count) 个书签") { page = .points }
@@ -233,6 +238,8 @@ struct ControlPanel: View {
     }
 
     @ViewBuilder private var playback: some View {
+        SleepMenu(model: model).disabled(!ready)
+        Divider()
         LoopView(model: model).disabled(!state.canSeek)
         Text("播放速度").font(.subheadline)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) {
@@ -261,5 +268,43 @@ struct ControlPanel: View {
         LabeledContent("音轨", value: "\(state.audio.count)")
         LabeledContent("字幕轨道", value: "\(state.subtitles.count)")
         LabeledContent("播放内核", value: "MobileVLCKit 3.7.5")
+    }
+}
+
+struct SleepMenu: View {
+    @ObservedObject var model: PlayerModel
+    var compact = false
+
+    var body: some View {
+        Menu {
+            if model.sleepPlan != nil {
+                Button("取消定时", systemImage: "xmark.circle", role: .destructive) { model.setSleepPlan(nil) }
+                Divider()
+            }
+            Button("播完本片停止", systemImage: "stop.circle") {
+                model.setSleepPlan(.endOfItem)
+            }.disabled(model.state.duration <= 0 || model.state.phase == .ended)
+            Section("倒计时 · 暂停时也计时") {
+                ForEach([5, 10, 15, 30, 45, 60, 90, 120], id: \.self) { minutes in
+                    Button("\(minutes) 分钟") {
+                        model.setSleepPlan(.deadline(.now.advanced(by: .seconds(minutes * 60))))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "moon.zzz").foregroundStyle(.mint).frame(width: 24)
+                if !compact || model.sleepPlan == nil { Text("定时停止") }
+                if !compact { Spacer() }
+                if let plan = model.sleepPlan {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(plan.label).monospacedDigit().foregroundStyle(.mint)
+                    }
+                } else if !compact {
+                    Text("未开启").font(.caption).foregroundStyle(.secondary)
+                }
+                if !compact { Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary) }
+            }.frame(minHeight: compact ? 32 : 40).contentShape(Rectangle())
+        }.accessibilityLabel("定时停止，\(model.sleepPlan?.label ?? "未开启")")
     }
 }

@@ -74,8 +74,8 @@ struct PlayerView: View {
         .sheet(isPresented: $model.presentingNetwork, onDismiss: model.dismissNetwork) {
             NetworkView(model: model)
         }
-        .sheet(isPresented: $model.presentingAirPlay, onDismiss: model.finishAirPlay) {
-            if let session = model.airPlay { AirPlayView(session: session) }
+        .sheet(isPresented: $model.presentingSystemPlayer, onDismiss: model.finishSystemPlayback) {
+            if let session = model.systemSession { SystemPlaybackView(session: session, model: model) }
         }
         .sheet(item: $model.transcript, onDismiss: model.endTranscript) { source in
             TranscriptView(source: source, position: state.elapsed, delay: model.settings.subtitleDelay,
@@ -212,7 +212,7 @@ struct PlayerView: View {
                 } label: { icon("lock.open", "锁定播放控件") }
                     .disabled(state.phase != .playing)
                 if model.isNetwork {
-                    Button { model.beginAirPlay() } label: { icon("airplayvideo", "投屏") }
+                    Button { model.beginSystemPlayback(.airPlay) } label: { icon("airplayvideo", "投屏") }
                         .disabled(state.phase != .playing && state.phase != .paused)
                 } else {
                     Button { model.capture() } label: {
@@ -227,6 +227,11 @@ struct PlayerView: View {
             .background(LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
             Spacer()
             VStack(spacing: 4) {
+                if model.sleepPlan != nil {
+                    SleepMenu(model: model, compact: true)
+                        .font(.caption.bold()).padding(.horizontal, 10)
+                        .background(.black.opacity(0.65), in: .capsule)
+                }
                 if model.loop.enabled {
                     Button("A–B 循环中 · 点击退出") { model.setLoop(false) }
                         .font(.caption.bold()).foregroundStyle(.mint).padding(6)

@@ -20,6 +20,20 @@ struct PendingMovie {
     var fromPlaylist = false
 }
 
+enum SleepPlan: Equatable {
+    case endOfItem
+    case deadline(ContinuousClock.Instant)
+
+    var label: String {
+        switch self {
+        case .endOfItem: return "播完本片"
+        case .deadline(let instant):
+            let left = ContinuousClock.now.duration(to: instant).components
+            return PlaybackState.clock(Double(max(0, left.seconds + (left.attoseconds > 0 ? 1 : 0))))
+        }
+    }
+}
+
 @MainActor
 final class PlayerModel: ObservableObject {
     let engine: any PlaybackEngine
@@ -32,11 +46,14 @@ final class PlayerModel: ObservableObject {
     @Published var missing: Movie?
     @Published var message: String?
     @Published var presentingNetwork = false
-    @Published var presentingAirPlay = false
-    @Published private(set) var airPlay: AirPlaySession?
+    @Published var presentingSystemPlayer = false
+    @Published private(set) var systemSession: SystemPlaybackSession?
+    @Published private(set) var sleepPlan: SleepPlan?
+    private var sleepTask: Task<Void, Never>?
+    private var endedInSystem = false
     private var returnAfterNetwork: String?
     var isNetwork: Bool { video?.url.isFileURL == false }
-    var supportsAirPlay: Bool { video.map { NetworkMedia.supportsSystemPlayback($0.url) } ?? false }
+    var supportsSystemPlayback: Bool { video.map { NetworkMedia.supportsSystemPlayback($0.url) } ?? false }
     @Published var settings = PlaybackSettings() {
         didSet {
             guard video != nil, !restoring, settings != oldValue else { return }
@@ -139,37 +156,82 @@ final class PlayerModel: ObservableObject {
         start(PendingMovie(file: OpenFile(source.url), movie: movie), resume: false)
     }
 
-    func beginAirPlay() {
-        guard airPlay == nil, let video, state.phase == .playing || state.phase == .paused else { return }
-        guard supportsAirPlay else {
-            message = "这个格式请用屏幕镜像。让 iPhone 和电视连接同一 Wi-Fi，在控制中心点「屏幕镜像」，选择电视后回到这里播放。"
+    func beginSystemPlayback(_ mode: SystemPlaybackMode) {
+        guard systemSession == nil, let video, state.phase == .playing || state.phase == .paused else { return }
+        guard supportsSystemPlayback else {
+            message = mode == .airPlay
+                ? "这个格式请用屏幕镜像。让 iPhone 和电视连接同一 Wi-Fi，在控制中心点「屏幕镜像」，选择电视后回到这里播放。"
+                : "该片源需要 VLC 播放。画中画和后台音频适用于系统可解码的 MP4、MOV、M4V 和部分网络视频。"
             return
         }
         let playing = state.phase == .playing
-        let position = state.canSeek ? state.elapsed : 0
+        let position = state.canSeek ? (pendingSeek ?? state.elapsed) : 0
         checkpoint()
+        pendingSeek = nil
         setLoop(false)
-        airPlay = AirPlaySession(file: video, position: position, playing: playing)
+        systemSession = SystemPlaybackSession(file: video, position: position, playing: playing, mode: mode, rate: rate)
         // Keep the file grant, but release VLC's decoder and network connection.
         engine.close()
         state.phase = .paused
-        presentingAirPlay = true
+        presentingSystemPlayer = true
     }
 
-    func finishAirPlay() {
-        guard let session = airPlay else { return }
+    private func recordSystemProgress(_ session: SystemPlaybackSession, force: Bool = false) {
+        guard let elapsed = session.elapsed else { return }
+        let ended = session.ended
+        if ended && sleepPlan == .endOfItem { setSleepPlan(nil) }
+        let changed = (state.phase == .ended) != ended
+        guard force || changed || (Date().timeIntervalSince(lastSave) >= 5 && state.elapsed != elapsed) else { return }
+        state.elapsed = elapsed
+        state.phase = ended ? .ended : .paused
+        checkpoint()
+    }
+
+    func finishSystemPlayback() {
+        guard let session = systemSession else { return }
+        recordSystemProgress(session, force: true)
         let elapsed = session.elapsed ?? session.origin
-        let continuePlaying = session.ready && session.failure == nil ? session.player.rate > 0 : session.wasPlaying
+        let continuePlaying = session.ready && session.failure == nil ? session.player.rate > 0 : session.playWhenReady
         session.stop()
-        airPlay = nil
-        presentingAirPlay = false
-        if !foreground {
-            state.elapsed = elapsed
-            checkpoint()
+        systemSession = nil
+        presentingSystemPlayer = false
+        if state.phase == .ended {
+            endedInSystem = true
+            return
         }
         let target = state.canSeek ? min(elapsed, max(0, state.duration - 0.25)) : 0
         restart(at: target)
         pauseAfterSeek = !foreground || !continuePlaying
+    }
+
+    func setSleepPlan(_ plan: SleepPlan?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepPlan = plan
+        if plan == .endOfItem { setLoop(false) }
+        guard case .deadline(let instant) = plan else { return }
+        sleepTask = Task { [weak self] in
+            do { try await Task.sleep(until: instant, clock: .continuous) } catch { return }
+            guard let self, !Task.isCancelled, self.sleepPlan == plan else { return }
+            self.expireSleepTimer()
+        }
+    }
+
+    private func expireSleepTimer() {
+        setSleepPlan(nil)
+        // A delayed file open or sheet dismissal must not resume playback.
+        returnAfterNetwork = nil
+        resumeAfterTranscript = nil
+        if busy { openGeneration += 1; busy = false }
+        if let systemSession {
+            systemSession.pause()
+            recordSystemProgress(systemSession, force: true)
+        } else {
+            if state.phase == .loading || pendingSeek != nil { pauseAfterSeek = true }
+            if state.phase == .playing { engine.pause() }
+            refresh(allowAdvance: false)
+            checkpoint()
+        }
     }
 
     func setMode(_ mode: ResumeMode) {
@@ -337,9 +399,9 @@ final class PlayerModel: ObservableObject {
         if !value {
             openGeneration += 1
             busy = false
-            if let airPlay {
-                airPlay.player.pause()
-                if let elapsed = airPlay.elapsed { state.elapsed = elapsed; checkpoint() }
+            if let systemSession {
+                systemSession.enterBackground()
+                recordSystemProgress(systemSession, force: true)
             } else { pause() }
         }
     }
@@ -475,7 +537,9 @@ final class PlayerModel: ObservableObject {
     }
 
     private func start(_ request: PendingMovie, resume: Bool) {
+        let carryTimer = request.fromPlaylist && playingList && sleepPlan != .endOfItem ? sleepPlan : nil
         close()
+        if let carryTimer { setSleepPlan(carryTimer) }
         directory = nil
         video = request.file
         current = request.movie
@@ -533,6 +597,7 @@ final class PlayerModel: ObservableObject {
 
     private func restart(at position: Double) {
         guard let video else { return }
+        endedInSystem = false
         pendingSeek = position > 0.1 ? position : nil
         seekRequestedAt = nil
         pauseAfterSeek = false
@@ -567,6 +632,7 @@ final class PlayerModel: ObservableObject {
         loop.enabled = enabled && loop.complete
         loopSeekAt = nil
         if loop.enabled, let a = loop.a {
+            if sleepPlan == .endOfItem { setSleepPlan(nil) }
             seek(a)
             loopSeekAt = Date()
         }
@@ -612,7 +678,11 @@ final class PlayerModel: ObservableObject {
     }
 
     func refresh(allowAdvance: Bool = true) {
-        guard airPlay == nil, video != nil else { return }
+        guard video != nil, !endedInSystem else { return }
+        if let systemSession {
+            recordSystemProgress(systemSession)
+            return
+        }
         let next = engine.snapshot()
         let changed = state.phase != next.phase
         if next != state { state = next }
@@ -654,7 +724,10 @@ final class PlayerModel: ObservableObject {
         }
         if (changed && (next.phase == .paused || next.phase == .ended)) ||
             (next.phase == .playing && Date().timeIntervalSince(lastSave) >= 5) { checkpoint() }
-        if allowAdvance && changed && next.phase == .ended { advance() }
+        if changed && next.phase == .ended {
+            if sleepPlan == .endOfItem { setSleepPlan(nil) }
+            else if allowAdvance { advance() }
+        }
     }
 
     private func discoverSubtitles(_ request: PendingMovie) {
@@ -810,15 +883,17 @@ final class PlayerModel: ObservableObject {
         openGeneration += 1
         busy = false
         guard video != nil else { return }
-        if let airPlay {
-            if let elapsed = airPlay.elapsed { state.elapsed = elapsed }
-            airPlay.stop()
-            self.airPlay = nil
-            presentingAirPlay = false
+        setSleepPlan(nil)
+        if let systemSession {
+            recordSystemProgress(systemSession, force: true)
+            systemSession.stop()
+            self.systemSession = nil
+            presentingSystemPlayer = false
         } else { refresh(allowAdvance: false) }
         checkpoint()
         engine.close()
         video = nil
+        endedInSystem = false
         current = nil
         playingList = false
         currentKey = nil

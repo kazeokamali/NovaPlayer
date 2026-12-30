@@ -582,16 +582,16 @@ final class LibraryTests: XCTestCase {
         model.open(url, as: .video)
         engine.state = PlaybackState(phase: .paused, elapsed: 4, duration: 12, canSeek: true)
         model.refresh()
-        model.beginAirPlay()
-        let session = try XCTUnwrap(model.airPlay)
+        model.beginSystemPlayback(.airPlay)
+        let session = try XCTUnwrap(model.systemSession)
         await session.prepare()
         XCTAssertTrue(session.ready)
         XCTAssertTrue(session.player.allowsExternalPlayback)
         XCTAssertEqual(try XCTUnwrap(session.elapsed), 4, accuracy: 0.3)
         _ = await session.player.seek(to: CMTime(seconds: 7, preferredTimescale: 600),
                                       toleranceBefore: .zero, toleranceAfter: .zero)
-        model.finishAirPlay()
-        XCTAssertNil(model.airPlay)
+        model.finishSystemPlayback()
+        XCTAssertNil(model.systemSession)
         XCTAssertNil(session.player.currentItem)
         engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
         model.refresh()
@@ -600,6 +600,150 @@ final class LibraryTests: XCTestCase {
         model.refresh()
         XCTAssertEqual(engine.state.phase, .paused)
         model.close()
+    }
+
+    @MainActor
+    func testMultitaskingBackgroundPolicyAndTimer() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("system.json")
+        let model = PlayerModel(engine: engine, storage: store)
+        defer { model.close() }
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.open(url, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 3, duration: 12, canSeek: true)
+        model.refresh()
+        model.setRate(1.25)
+        model.beginSystemPlayback(.multitasking)
+        let session = try XCTUnwrap(model.systemSession)
+        XCTAssertTrue(session.backgroundAudio)
+        XCTAssertEqual(session.player.audiovisualBackgroundPlaybackPolicy, .continuesIfPossible)
+        XCTAssertEqual(session.player.defaultRate, 1.25)
+        XCTAssertFalse(session.player.allowsExternalPlayback)
+        XCTAssertEqual(engine.state.phase, .idle)
+        await session.prepare()
+        XCTAssertTrue(session.ready)
+        model.setForeground(false)
+        XCTAssertTrue(session.playWhenReady)
+        XCTAssertGreaterThan(session.player.rate, 0)
+        model.setSleepPlan(.deadline(.now.advanced(by: .milliseconds(50))))
+        try await waitForSleepExpiry(model)
+        XCTAssertEqual(session.player.rate, 0)
+        XCTAssertFalse(session.playWhenReady)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(MediaLibrary.load(from: store).movies.first?.elapsed), 2.9)
+        model.setForeground(true)
+        session.backgroundAudio = false
+        XCTAssertEqual(session.player.audiovisualBackgroundPlaybackPolicy, .automatic)
+        session.player.play()
+        model.setForeground(false)
+        XCTAssertEqual(session.player.rate, 0)
+        model.setForeground(true)
+        model.finishSystemPlayback()
+        XCTAssertNil(session.player.currentItem)
+        XCTAssertNil(model.systemSession)
+    }
+
+    @MainActor
+    func testSystemTimerCanExpireBeforePreparationAndRejectsMKV() async throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("sleep.json"))
+        defer { model.close() }
+        let mkv = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let mp4 = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.open(mkv, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 2, duration: 12, canSeek: true)
+        model.refresh()
+        model.beginSystemPlayback(.multitasking)
+        XCTAssertNil(model.systemSession)
+        XCTAssertEqual(engine.state.phase, .playing)
+        XCTAssertNotNil(model.message)
+        model.setForeground(false)
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.setForeground(true)
+        model.open(mp4, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 2, duration: 12, canSeek: true)
+        model.refresh()
+        model.beginSystemPlayback(.multitasking)
+        let session = try XCTUnwrap(model.systemSession)
+        model.setSleepPlan(.deadline(.now))
+        try await waitForSleepExpiry(model)
+        await session.prepare()
+        XCTAssertTrue(session.ready)
+        XCTAssertEqual(session.player.rate, 0)
+        XCTAssertFalse(session.playWhenReady)
+    }
+
+    @MainActor
+    private func waitForSleepExpiry(_ model: PlayerModel) async throws {
+        for _ in 0..<100 {
+            if model.sleepPlan == nil { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("Sleep timer did not fire")
+    }
+
+    @MainActor
+    func testEndOfItemStopsLoopAndPlaylistOnce() async throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("end.json"))
+        defer { model.close() }
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        model.open(url, as: .video)
+        model.includeCurrent()
+        model.setOrder(.repeatOne)
+        engine.state = PlaybackState(phase: .playing, elapsed: 2, duration: 12, canSeek: true)
+        model.refresh()
+        model.markA()
+        engine.state.elapsed = 6
+        model.refresh()
+        model.markB()
+        XCTAssertTrue(model.loop.enabled)
+        model.setSleepPlan(.endOfItem)
+        XCTAssertFalse(model.loop.enabled)
+        engine.state = PlaybackState(phase: .ended, elapsed: 12, duration: 12)
+        model.refresh()
+        XCTAssertEqual(model.state.phase, .ended)
+        XCTAssertNil(model.sleepPlan)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.playlist.order, .repeatOne)
+        model.toggle()
+        engine.state = PlaybackState(phase: .playing, elapsed: 2, duration: 12, canSeek: true)
+        model.refresh()
+        engine.state.phase = .ended
+        model.refresh()
+        XCTAssertEqual(model.state.phase, .loading)
+    }
+
+    @MainActor
+    func testCountdownSurvivesAdvanceAndCancelsOnClose() async throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("advance.json"))
+        let mkv = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let mp4 = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        model.enqueueFiles([mkv, mp4])
+        model.open(mkv, as: .video)
+        model.includeCurrent()
+        let deadline = SleepPlan.deadline(.now.advanced(by: .seconds(300)))
+        model.setSleepPlan(deadline)
+        engine.state = PlaybackState(phase: .ended, elapsed: 12, duration: 12)
+        model.refresh()
+        for _ in 0..<100 {
+            if !model.busy { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(model.title, "Pattern.mp4")
+        XCTAssertEqual(model.sleepPlan, deadline)
+        engine.state = PlaybackState(phase: .playing, elapsed: 2, duration: 12, canSeek: true)
+        model.refresh()
+        model.setSleepPlan(.deadline(.now))
+        model.setSleepPlan(nil)
+        try await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(engine.state.phase, .playing)
+        model.setSleepPlan(.deadline(.now))
+        try await waitForSleepExpiry(model)
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.setSleepPlan(deadline)
+        model.close()
+        XCTAssertNil(model.sleepPlan)
     }
 
     func testIdentityAndPersistence() throws {
