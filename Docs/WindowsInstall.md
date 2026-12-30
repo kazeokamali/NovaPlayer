@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.9.1 构建 16 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V0.10.0 构建 17 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.9.1-16\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.10.0-17\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -38,6 +38,13 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.9.1-16\NovaPlayer-unsigned.ip
 ## 五、用一分钟验收
 
 使用与原版相同的账户和应用标识覆盖安装，无需卸载。先调低音量。测试片约 12 秒，播完后可重播。
+
+1. 从首页选「播放测试片 → MKV」，轻点顶部片名或右上角「… → 媒体信息」。确认「概览」中显示 640 × 360、约 24 fps。需要慢慢看时可点面板顶部的暂停按钮。
+2. 切到「轨道」，查看两条音轨和两条内嵌字幕。恢复播放后切到「统计」，观察已显示帧数。
+3. 点「在画面上显示实时信息」。轻点画面，确认仍可操作进度条。再点顶部片名，选择「隐藏画面上的实时信息」。
+4. 回到首页播放 MP4 示例。检查「轨道」里只有一条音轨，上一部的叠层已经关闭。
+
+### 测试锁定、回退与拖动
 
 1. 从首页选「播放测试片 → MKV」，点右上角锁形按钮，控件应立即消失。轻点画面，右侧小锁约 2 秒后会自行隐藏。再轻点画面并点小锁解除锁定。
 2. 在「控制窗口 → 播放 → 快进与后退」选 5 秒。等 12 秒测试片自然播完，点后退按钮，确认从第 7 秒附近重新播放。
@@ -132,4 +139,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.9.1-16/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.10.0-17/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
