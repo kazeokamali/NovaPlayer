@@ -47,6 +47,7 @@ struct Place: Codable, Identifiable {
     var alias = ""
     var pinned = false
     var visited = Date()
+    var isDocumentsFolder: Bool { path == URL.documentsDirectory.standardizedFileURL.path }
     var name: String { alias.isEmpty ? (path as NSString).lastPathComponent : alias }
 }
 

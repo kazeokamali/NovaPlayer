@@ -267,6 +267,10 @@ struct ControlPanel: View {
 
     @ViewBuilder private var playback: some View {
         SleepMenu(model: model).disabled(!ready)
+        Toggle("锁屏与后台继续听", isOn: Binding(get: { model.preferences.backgroundAudio },
+                                              set: model.setBackgroundAudio))
+        Text("普通播放时保留本片声音，片尾停止。开启后锁屏会显示本地片名。")
+            .font(.caption).foregroundStyle(.secondary)
         Divider()
         row("时间定位", "clock", "跳转与循环片段") { page = nil; model.showNavigator() }
             .disabled(!model.canNavigate)

@@ -191,7 +191,7 @@ final class PlayerModel: ObservableObject {
         guard supportsSystemPlayback else {
             message = mode == .airPlay
                 ? "这个格式请用屏幕镜像。让 iPhone 和电视连接同一 Wi-Fi，在控制中心点「屏幕镜像」，选择电视后回到这里播放。"
-                : "该片源需要 VLC 播放。画中画和后台音频适用于系统可解码的 MP4、MOV、M4V 和部分网络视频。"
+                : "这部影片可在“控制窗口 → 播放”开启后台听音频。系统画中画适用于能由系统解码的 MP4、MOV、M4V 和部分网络视频。"
             return
         }
         let playing = state.phase == .playing
@@ -279,6 +279,12 @@ final class PlayerModel: ObservableObject {
               PlayerPreferences.rates.contains(value.defaultRate), value.audioLanguage != .off else { return }
         library.preferences = value
         save()
+    }
+
+    func setBackgroundAudio(_ enabled: Bool) {
+        var options = preferences
+        options.backgroundAudio = enabled
+        setPreferences(options)
     }
 
     func resetDefaults() {
@@ -793,7 +799,13 @@ final class PlayerModel: ObservableObject {
                 message = "无法保存文件夹授权，请重新选择。"
                 return
             }
-            let place = library.register(url, bookmark: data)
+            var place = library.register(url, bookmark: data)
+            if place.isDocumentsFolder {
+                place.alias = "本机视频"
+                if let index = library.places.firstIndex(where: { $0.id == place.id }) {
+                    library.places[index] = place
+                }
+            }
             browse(place, grant: file)
             return
         }
@@ -949,6 +961,11 @@ final class PlayerModel: ObservableObject {
         loadingAudio = false
         externalAudio = [:]
         restoreAudio = reloadAudio == nil ? current?.audioID : nil
+        languageAttempts = 0
+        nextLanguageCheck = .distantPast
+        languageAudio = reloadAudio == nil && restoreAudio == nil && preferences.audioLanguage != .automatic
+        languageSubtitle = current?.subtitleID == nil && current?.externalSubtitle == nil &&
+            preferences.subtitleLanguage != .automatic
         queuedSubtitle = pendingSubtitle?.source ?? queuedSubtitle ?? activeSubtitle
         pendingSubtitle = nil
         loadingSubtitle = false
@@ -1040,6 +1057,10 @@ final class PlayerModel: ObservableObject {
             if next.duration > 0 { next.elapsed = next.duration }
             if next.videoSize == .zero { next.videoSize = lastVideoSize }
             if next.chapters.isEmpty { next.chapters = state.chapters }
+            if next.audio.isEmpty {
+                next.audio = state.audio
+                next.audioID = state.audioID
+            }
             if next.subtitles.isEmpty {
                 next.subtitles = state.subtitles
                 next.subtitleID = state.subtitleID

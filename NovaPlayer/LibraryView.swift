@@ -241,12 +241,13 @@ struct LibraryView: View {
             locationRow("本机视频", "文件 › NovaPlayer", "iphone")
         }.buttonStyle(.plain)
         Divider()
-        if model.library.places.isEmpty && recentLocations.isEmpty {
+        let places = model.library.orderedPlaces.filter { !$0.isDocumentsFolder }
+        if places.isEmpty && recentLocations.isEmpty {
             ContentUnavailableView("还没有保存的位置", systemImage: "folder",
                                    description: Text("添加文件夹即可浏览其中的视频，并为常用位置命名、置顶。"))
         }
-        if !model.library.places.isEmpty { Text("已授权文件夹").font(.headline) }
-        ForEach(model.library.orderedPlaces) { place in
+        if !places.isEmpty { Text("已授权文件夹").font(.headline) }
+        ForEach(places) { place in
             HStack {
                 Button { model.browse(place) } label: {
                     locationRow(place.name, MediaLibrary.displayPath(URL(fileURLWithPath: place.path)),

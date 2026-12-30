@@ -228,6 +228,77 @@ final class PlaybackTests: XCTestCase {
     }
 
     @MainActor
+    func testRealMKVWithExternalAudioAndVideoSuspension() async throws {
+        let movie = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        let engine = VLCEngine()
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let model = PlayerModel(engine: engine, storage: root.appendingPathComponent("library.json"))
+        defer {
+            model.close()
+            engine.surface.removeFromSuperview()
+            try? FileManager.default.removeItem(at: root)
+        }
+        // A silent 12-second mono WAV, created and consumed solely by this test.
+        let wav = root.appendingPathComponent("Dub.wav")
+        do {
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 192000))
+            buffer.frameLength = buffer.frameCapacity
+            let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+            samples.update(repeating: 0, count: Int(buffer.frameLength))
+            let file = try AVAudioFile(forWriting: wav, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        var prefs = model.preferences
+        prefs.backgroundAudio = true
+        prefs.subtitleLanguage = .english
+        model.setPreferences(prefs)
+        model.openDocument(movie)
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && state.elapsed > 0.4 && state.audio.count == 2 &&
+                state.videoSize.width == 640 && state.subtitles.count == 2
+        }
+        let original = Set(model.state.audio.map(\.id))
+        try await waitFor(engine) { state in
+            model.refresh()
+            return engine.mediaProbe().tracks.contains {
+                $0.kind == .subtitle && $0.id == state.subtitleID && TrackPreference.english.matches($0.language)
+            }
+        }
+        model.pause()
+        try await waitFor(engine) { $0.phase == .paused }
+        model.refresh()
+        model.stepForward()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(engine.snapshot().phase, .paused)
+        model.open(wav, as: .audio)
+        model.toggle()
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && !original.contains(state.audioID) &&
+                   model.externalAudio[state.audioID]?.url == wav
+        }
+        let start = model.state.elapsed
+        model.setForeground(false)
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && state.elapsed > start + 0.4 && state.videoSize == .zero
+        }
+        model.setForeground(true)
+        try await waitFor(engine) { state in
+            model.refresh()
+            return state.phase == .playing && state.videoSize.width == 640 && state.audio.count == 3
+        }
+        XCTAssertNil(model.message)
+    }
+
+    @MainActor
     func testActualMKVCanRewindAfterEndAndScrubWhilePaused() async throws {
         let engine = VLCEngine()
         let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
