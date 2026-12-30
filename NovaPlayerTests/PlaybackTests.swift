@@ -123,14 +123,11 @@ final class PlaybackTests: XCTestCase {
     @MainActor
     func testLoopbackDirectoryAndHTTPPlayback() async throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
-        let fixture = try MediaFixture(data: Data(contentsOf: url))
+        let ready = expectation(description: "Loopback server listening")
+        let fixture = try MediaFixture(data: Data(contentsOf: url), ready: ready)
         defer { fixture.stop() }
-        for _ in 0..<80 {
-            if fixture.listener.port != nil { break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        let port = try XCTUnwrap(fixture.listener.port)
-        let root = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port.rawValue)/movies/"))
+        await fulfillment(of: [ready], timeout: 5)
+        let root = try XCTUnwrap(URL(string: "http://127.0.0.1:\(fixture.port.rawValue)/movies/"))
         let entries = try await DAVClient().list(root)
         let entry = try XCTUnwrap(entries.first)
         XCTAssertEqual(entry.name, "Pattern.mp4")
@@ -641,14 +638,22 @@ private final class TestEngine: PlaybackEngine {
 
 // A loopback-only, ephemeral fixture. No media or test traffic leaves the simulator.
 private final class MediaFixture: @unchecked Sendable {
-    let listener: NWListener
+    private let listener: NWListener
+    let port: NWEndpoint.Port
     private let data: Data
 
-    init(data: Data) throws {
+    init(data: Data, ready: XCTestExpectation) throws {
         self.data = data
+        // An explicitly required local endpoint may still report port zero when
+        // constructed with .any. Bind a concrete loopback endpoint and wait for ready.
+        port = try XCTUnwrap(NWEndpoint.Port(rawValue: UInt16.random(in: 49152...65534)))
         let params = NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
         listener = try NWListener(using: params)
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+            if case let .failed(error) = state { XCTFail("Loopback server failed: \(error)") }
+        }
         listener.newConnectionHandler = { [weak self] connection in
             connection.start(queue: .main)
             self?.read(connection, prefix: Data())
