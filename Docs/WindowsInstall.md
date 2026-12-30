@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V0.3.0 构建 7 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V0.4.0 构建 8 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.3.0-7\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.4.0-8\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -37,11 +37,11 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\0.3.0-7\NovaPlayer-unsigned.ipa
 
 ## 五、用一分钟验收
 
-用原账户直接覆盖安装，保留旧版资料。升级后播放页右上角会出现相机图标。播放内置测试片，点相机确认预览显示 640 × 360，再试存入相册或分享。点「播放测试片 → MKV」，播至约 5 秒后点左上角关闭，再点「Tracks.mkv」，选择从上次位置继续。若此前记住了续播方式，可在首页右上角改为「每次询问」。
+使用与原版相同的账户和应用标识覆盖安装，无需卸载。打开首页「播放列表 → 加入两部测试片」，选择顺序连播，再点 Tracks.mkv。点底部书签图标，试试跳到「中段」并添加书签。播放结束后应自动切到 Pattern.mp4。点顶部的锁形图标可防止误碰控件，轻点画面再点「解除锁定」即可恢复。
 
 1. 先调低音量。点「播放测试片 → MKV · 双音轨与中英字幕」。内置样片约 12 秒，结束后可以重播。
 2. 点一下画面显示控件。点波形图标，切换 Low 和 High 两条音轨，音高应有明显变化。
-3. 点字幕气泡，依次选择中文、英文和关闭。再选「试用外挂字幕 → ASS」，播放到有字幕的位置，画面顶部应出现黄色文字。点计时器可调整字幕出现时间。
+3. 点字幕气泡，依次选择中文、英文和关闭。再选「试用外挂字幕 → ASS」，播放到有字幕的位置，画面顶部应出现黄色文字。在字幕气泡菜单选择「字幕同步与样式」可调整出现时间。
 4. 要播放自己的影片，回首页点「打开视频 → 浏览」，选择「我的 iPhone」或 iCloud 云盘里已下载的视频。外挂字幕可在字幕菜单里点「加载外挂字幕」，选择 SRT 或 ASS 后点播放继续。更多项目见[真机验收清单](DeviceChecks.md)。
 
 ## 六、更新与续签
@@ -74,4 +74,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/0.4.0-8/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
