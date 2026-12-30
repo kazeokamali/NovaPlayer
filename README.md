@@ -1,6 +1,6 @@
 # NovaPlayer
 
-面向 iPhone 和 iPad 的本地与网络视频播放器，最低支持 iOS 17。V0.6 新增外挂字幕记忆、同名匹配和台词搜索。界面使用 SwiftUI，播放内核为 MobileVLCKit 3.7.5。
+面向 iPhone 和 iPad 的本地与网络视频播放器，最低支持 iOS 17。V0.7 新增画中画、后台音频和定时停止。界面使用 SwiftUI，播放内核为 MobileVLCKit 3.7.5。
 
 ## 在 Windows 上通过 iLoader 安装到 iPhone
 
@@ -18,6 +18,16 @@ open NovaPlayer.xcworkspace
 ```
 
 选择 NovaPlayer 方案和 iPhone 或 iPad 模拟器，按 ⌘R。使用真机时，在 Signing & Capabilities 中选择个人或开发团队，必要时修改 Bundle Identifier。不要提交签名文件。首次安装依赖需要网络。
+
+## V0.7 画中画、后台音频和定时停止
+
+- **画中画**　播放视频时点「… → 画中画与后台」。轻点系统播放器的画面，选择画中画按钮，在小窗中继续观看。点小窗的还原按钮回到系统播放器，再点「返回播放器」交回播放位置。若没有画中画按钮，先试用内置 MP4，检查设备支持及系统控制栏。
+- **后台音频**　进入该模式时默认开启，可直接锁屏或切换应用听声音。关闭开关且没有开启画中画时，切到后台会暂停。普通 VLC 播放和「投屏」入口保持原来的后台暂停行为。后台音频开关只在本次系统播放中生效。
+- **兼容范围**　适用于 iOS 能解码的 MP4、MOV、M4V 和部分 HTTP(S) 媒体、HLS。MKV 和 RTSP 继续使用 VLC。系统播放器接手时使用其自带的音轨、字幕和画面效果，VLC 外挂字幕、调色、均衡器和 A–B 循环不会传入。系统模式只播放当前片源，返回普通播放后可使用列表连播。
+- **定时停止**　点「… → 定时停止」或「控制窗口 → 播放」。可选 5、10、15、30、45、60、90、120 分钟，到点暂停并保留进度。暂停期间继续计时，列表换集沿用原倒计时。点播放画面上的剩余时间可修改或取消，关闭影片后取消。画中画与后台模式也可在系统播放页设置。
+- **播完本片停止**　有时长的片源可选此项。它会关闭正在使用的 A–B 循环，并在片尾阻止下一次连播或单片循环，不会修改播放列表的顺序设置。重新开启 A–B 循环会取消这项设置。
+
+系统播放使用 [AVPlayerViewController](https://developer.apple.com/documentation/avkit/playing-video-content-in-a-standard-user-interface) 和 [AVPlayer 后台播放策略](https://developer.apple.com/documentation/avfoundation/avplayeraudiovisualbackgroundplaybackpolicy/continuesifpossible)。真实小窗、锁屏播放、系统中断和接收设备的表现需要用 iPhone 验证。
 
 ## V0.6 外挂字幕与台词搜索
 
@@ -88,13 +98,13 @@ bash Scripts/test.sh
 bash Scripts/package-ios.sh
 ```
 
-测试会选择本机可用的 iPhone 模拟器，覆盖文件类型过滤、轨道 ID、时间换算，以及使用实际内核打开测试片、切换音轨与内嵌字幕、调节延迟、挂载外挂字幕和导出原尺寸 PNG。另有旧资料库兼容、参数恢复、章节读取、书签、列表排序和连播行为测试。字幕测试覆盖目录授权、匹配优先级、文件引用、台词解析、时间偏移和实际 VLC 重开恢复。网络测试用本机回环服务提供 WebDAV 目录和内置 MP4，同时检查原生播放器的进度交接。真实电视、NAS、HLS 和 RTSP 片源仍需单独验证。每次推送到 main 后 [GitHub Actions](https://github.com/kazeokamali/NovaPlayer/actions) 在 macOS 上运行同一脚本。
+测试会选择本机可用的 iPhone 模拟器，覆盖文件类型过滤、轨道 ID、时间换算，以及使用实际内核打开测试片、切换音轨与内嵌字幕、调节延迟、挂载外挂字幕和导出原尺寸 PNG。另有旧资料库兼容、参数恢复、章节读取、书签、列表排序和连播行为测试。字幕测试覆盖目录授权、匹配优先级、文件引用、台词解析、时间偏移和实际 VLC 重开恢复。画中画测试模拟系统回调，检查小窗状态、启动失败和还原目标。定时测试覆盖自动跨集、取消、片尾停止、切后台及系统播放器尚未准备好的情况。网络测试用本机回环服务提供 WebDAV 目录和内置 MP4，同时检查原生播放器的进度交接。真实电视、NAS、HLS 和 RTSP 片源仍需单独验证。每次推送到 main 后 [GitHub Actions](https://github.com/kazeokamali/NovaPlayer/actions) 在 macOS 上运行同一脚本。
 
 [测试素材生成脚本](Scripts/make_samples.py) 仅在重新生成样片时需要 Python 3 和带 libx264 的 FFmpeg。样片使用合成色条与单频信号，不含第三方影片。
 
 资料库以 JSON 写入应用的 Application Support 目录，包含本地路径、访问书签、观看时间、进度、手动选择的内嵌轨道和倍速。每隔约 5 秒以及暂停、切后台和关闭时保存。刚开始、接近片尾或已看完的视频默认从头播放。缩略图在本地生成，系统无法提取画面时使用格式图标。V0.6 起还会保存所选外挂字幕的引用。移除位置后，已保存的单个视频记录仍会保留。
 
-V0.6 暂不提供视频转码、Chromecast、DLNA 投送、后台播放和画中画。网络播放不支持截图。容器可打开不代表所有编码都能解码。模拟器不能判定真机硬件解码、HDR、发热或功耗，详见[真机验收清单](Docs/DeviceChecks.md)。
+V0.7 暂不提供视频转码、Chromecast、DLNA 投送或 VLC 片源的后台播放与画中画。网络播放不支持截图。容器可打开不代表所有编码都能解码。模拟器不能判定真机硬件解码、HDR、发热或功耗，详见[真机验收清单](Docs/DeviceChecks.md)。
 
 ## 源码与依赖
 
