@@ -1,0 +1,231 @@
+import SwiftUI
+
+enum PanelPage: String, CaseIterable {
+    case main = "主菜单"
+    case sound = "声音"
+    case video = "视频"
+    case subtitle = "字幕"
+    case playback = "播放"
+    case info = "媒体信息"
+
+    var icon: String {
+        switch self {
+        case .main: "list.bullet"
+        case .sound: "waveform"
+        case .video: "slider.horizontal.3"
+        case .subtitle: "captions.bubble"
+        case .playback: "play.circle"
+        case .info: "info.circle"
+        }
+    }
+}
+
+struct ControlPanel: View {
+    @ObservedObject var model: PlayerModel
+    @Binding var page: PanelPage?
+    let choose: (ImportKind) -> Void
+    @State private var pinned = false
+
+    private var tabs: [PanelPage] { [.sound, .video, .subtitle, .playback] }
+    private var state: PlaybackState { model.state }
+    private var ready: Bool { state.phase == .playing || state.phase == .paused }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width > proxy.size.height
+            ZStack(alignment: wide ? .trailing : .bottom) {
+                Color.black.opacity(0.12).ignoresSafeArea().contentShape(Rectangle())
+                    .onTapGesture { if !pinned { page = nil } }
+                VStack(spacing: 10) {
+                    header
+                    if let page, tabs.contains(page) {
+                        Picker("调节类别", selection: Binding(get: { self.page ?? .sound }, set: { self.page = $0 })) {
+                            ForEach(tabs, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
+                        }.pickerStyle(.segmented)
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            switch page {
+                            case .main: mainMenu
+                            case .sound: sound
+                            case .video: video
+                            case .subtitle: subtitles
+                            case .playback: playback
+                            case .info: info
+                            case nil: EmptyView()
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.scrollIndicators(.automatic)
+                }
+                .padding(16)
+                .frame(width: wide ? min(350, proxy.size.width * 0.53) : proxy.size.width,
+                       height: wide ? proxy.size.height : min(430, proxy.size.height * 0.61))
+                .background(.ultraThickMaterial, in: .rect(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12)))
+            }
+        }.foregroundStyle(.white)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            if page != .main {
+                Button { page = .main } label: { symbol("chevron.left", "主菜单") }
+            }
+            Text(page == .main ? "主菜单" : (page == .info ? "媒体信息" : "控制窗口")).font(.headline)
+            Spacer()
+            Button { model.toggle() } label: {
+                symbol(state.phase == .playing ? "pause.fill" : "play.fill", "播放或暂停")
+            }.disabled(state.phase == .loading)
+            Button { pinned.toggle() } label: {
+                symbol(pinned ? "pin.fill" : "pin", pinned ? "取消固定" : "固定窗口")
+                    .foregroundStyle(pinned ? Color.mint : Color.secondary)
+            }
+            Button { page = nil } label: { symbol("xmark", "关闭菜单") }
+        }
+    }
+
+    private func symbol(_ image: String, _ name: String) -> some View {
+        Image(systemName: image).frame(width: 36, height: 40).contentShape(Rectangle()).accessibilityLabel(name)
+    }
+
+    private func row(_ title: String, _ icon: String, _ detail: String = "", action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).frame(width: 24).foregroundStyle(.mint)
+                Text(title)
+                Spacer()
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+            }.frame(minHeight: 40).contentShape(Rectangle())
+        }
+    }
+
+    private var mainMenu: some View {
+        VStack(spacing: 4) {
+            row("打开视频", "folder") { page = nil; choose(.video) }
+            row("最近播放与位置", "clock.arrow.circlepath") { page = nil; model.close() }
+            Divider()
+            ForEach(tabs, id: \.self) { tab in
+                row(tab.rawValue, tab.icon, detail(tab)) { page = tab }
+            }
+            Divider()
+            row("媒体信息", PanelPage.info.icon) { page = .info }
+        }
+    }
+
+    private func detail(_ tab: PanelPage) -> String {
+        switch tab {
+        case .sound: "\(state.audio.count) 条音轨"
+        case .video: "亮度与色彩"
+        case .subtitle: state.subtitleID == -1 ? "关闭" : "同步与轨道"
+        case .playback: "\(String(format: "%g", model.rate))×"
+        default: ""
+        }
+    }
+
+    private func track(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(text).multilineTextAlignment(.leading)
+                Spacer()
+                if selected { Image(systemName: "checkmark").foregroundStyle(.mint) }
+            }.frame(minHeight: 36).contentShape(Rectangle())
+        }
+    }
+
+    @ViewBuilder private var sound: some View {
+        if state.audio.isEmpty { Text("没有可用音轨").foregroundStyle(.secondary) }
+        ForEach(state.audio) { item in
+            track(item.name, selected: state.audioID == item.id) { model.selectAudio(item.id) }
+        }
+        Divider()
+        sync(audio: true).disabled(state.audio.isEmpty)
+    }
+
+    @ViewBuilder private var subtitles: some View {
+        Button { page = nil; choose(.subtitle) } label: {
+            Label("加载外挂字幕", systemImage: "plus.circle").foregroundStyle(.mint)
+        }.disabled(!ready)
+        track("关闭字幕", selected: state.subtitleID < 0) { model.selectSubtitle(-1) }
+        ForEach(state.subtitles) { item in
+            track(item.name, selected: state.subtitleID == item.id) { model.selectSubtitle(item.id) }
+        }
+        Divider()
+        sync(audio: false).disabled(state.subtitles.isEmpty)
+    }
+
+    private func sync(audio: Bool) -> some View {
+        let delay = audio ? state.audioDelayMS : state.delayMS
+        return VStack(spacing: 10) {
+            HStack {
+                Text(audio ? "声音同步" : "字幕同步")
+                Spacer()
+                Text(String(format: "%+.1f 秒", Double(delay) / 1000)).monospacedDigit()
+            }
+            HStack {
+                Button("提前 0.1") { adjust(audio, delay - 100) }
+                Button("复位") { adjust(audio, 0) }
+                Button("延后 0.1") { adjust(audio, delay + 100) }
+            }.buttonStyle(.bordered).font(.subheadline)
+        }
+    }
+
+    private func adjust(_ audio: Bool, _ value: Int) {
+        if audio { model.engine.setAudioDelay(milliseconds: value) }
+        else { model.engine.setDelay(milliseconds: value) }
+        model.refresh()
+    }
+
+    private var video: some View {
+        VStack(spacing: 10) {
+            slider("画面亮度", \.brightness)
+            slider("对比度", \.contrast)
+            slider("饱和度", \.saturation)
+            Button("恢复原画") { model.picture = Picture(); model.engine.setPicture(model.picture) }
+                .buttonStyle(.bordered)
+        }.disabled(!ready)
+    }
+
+    private func slider(_ name: String, _ key: WritableKeyPath<Picture, Float>) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(name)
+                Spacer()
+                Text("\(Int((model.picture[keyPath: key] * 100).rounded()))%").monospacedDigit()
+            }
+            Slider(value: Binding(get: { model.picture[keyPath: key] }, set: { value in
+                model.picture[keyPath: key] = value
+                model.engine.setPicture(model.picture)
+            }), in: 0...2, step: 0.01).accessibilityLabel(name)
+        }
+    }
+
+    @ViewBuilder private var playback: some View {
+        Text("播放速度").font(.subheadline)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 70))]) {
+            ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
+                Button(String(format: "%g×", speed)) { model.setRate(speed) }
+                    .buttonStyle(.bordered).tint(speed == model.rate ? Color.mint : Color.gray)
+            }
+        }.disabled(!ready)
+        Button("从头播放", systemImage: "backward.end.fill") {
+            if state.phase == .ended { model.toggle() }
+            else { model.seek(0); if state.phase == .paused { model.toggle() } }
+        }.disabled(!state.canSeek && state.phase != .ended)
+        Divider()
+        Picker("再次打开", selection: Binding(get: { model.library.mode }, set: model.setMode)) {
+            ForEach(ResumeMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }.pickerStyle(.segmented)
+        Text("再次打开视频时的默认操作").font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var info: some View {
+        Text(model.title).font(.headline).textSelection(.enabled)
+        Label(model.location, systemImage: "folder").foregroundStyle(.secondary)
+        Divider()
+        LabeledContent("时长", value: PlaybackState.clock(state.duration))
+        LabeledContent("音轨", value: "\(state.audio.count)")
+        LabeledContent("字幕轨道", value: "\(state.subtitles.count)")
+        LabeledContent("播放内核", value: "MobileVLCKit 3.7.5")
+    }
+}

@@ -1,0 +1,281 @@
+import SwiftUI
+import AVFoundation
+
+// Only ask for a frame when the user has already opened a local video.
+// Browsing history must never mount a drive or start a cloud download.
+enum Cover {
+    static func url(_ id: UUID) -> URL {
+        URL.cachesDirectory.appendingPathComponent("nova-\(id.uuidString).jpg")
+    }
+
+    static func remove(_ id: UUID) { try? FileManager.default.removeItem(at: url(id)) }
+
+    static func generate(for id: UUID, file: OpenFile) {
+        let output = url(id)
+        guard !FileManager.default.fileExists(atPath: output.path) else { return }
+        Task.detached(priority: .utility) {
+            defer { withExtendedLifetime(file) {} }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file.url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 320, height: 180)
+            guard let frame = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)),
+                  let data = UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.76) else { return }
+            try? data.write(to: output, options: .atomic)
+        }
+    }
+}
+
+struct LibraryView: View {
+    @ObservedObject var model: PlayerModel
+    let choose: (ImportKind) -> Void
+    @State private var places = false
+    @State private var editing: Place?
+    @State private var alias = ""
+    @State private var filter: String?
+    @State private var query = ""
+
+    private var movies: [Movie] {
+        model.library.movies.filter { movie in
+            (filter == nil || parent(movie) == filter) &&
+            (query.isEmpty || movie.name.localizedCaseInsensitiveContains(query) ||
+             model.library.location(for: movie).localizedCaseInsensitiveContains(query))
+        }
+    }
+
+    private func parent(_ movie: Movie) -> String { (movie.key as NSString).deletingLastPathComponent }
+
+    private var recentLocations: [Movie] {
+        var paths = Set(model.library.places.map(\.path))
+        return model.library.movies.filter { !$0.sample && paths.insert(parent($0)).inserted }
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.04, green: 0.16, blue: 0.18), Color(white: 0.035)],
+                           startPoint: .topLeading, endPoint: .center).ignoresSafeArea()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if let listing = model.directory {
+                        folderContents(listing)
+                    } else {
+                        header
+                        if let filter {
+                            Button { self.filter = nil; places = true } label: {
+                                Label("位置  /  " + (filter as NSString).lastPathComponent, systemImage: "chevron.left")
+                            }
+                            Text("仅显示已打开的视频。要浏览其他文件，请添加这个文件夹。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Picker("资料库", selection: $places) {
+                                Text("最近播放").tag(false)
+                                Text("位置").tag(true)
+                            }.pickerStyle(.segmented)
+                        }
+                        if places && filter == nil { locations } else { recent }
+                    }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .alert("位置名称", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
+               presenting: editing) { place in
+            TextField("留空恢复原名", text: $alias)
+            Button("取消", role: .cancel) {}
+            Button("保存") { model.editPlace(place, alias: alias) }
+        } message: { _ in Text("只修改资料库中的显示名称。") }
+    }
+
+    private var header: some View {
+        Group {
+            HStack {
+                Image(systemName: "play.circle.fill").foregroundStyle(.mint).font(.title)
+                Text("NovaPlayer").font(.title2.bold())
+                Spacer()
+                Menu {
+                    Picker("再次打开视频时", selection: Binding(get: { model.library.mode }, set: model.setMode)) {
+                        ForEach(ResumeMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Label(model.library.mode.rawValue, systemImage: "arrow.clockwise.circle")
+                        .font(.subheadline).frame(minHeight: 44)
+                }.accessibilityLabel("续播设置，\(model.library.mode.rawValue)")
+            }
+            HStack(spacing: 12) {
+                Button { choose(.video) } label: {
+                    Label("打开视频", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 34)
+                }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                Button { choose(.folder) } label: {
+                    Label("添加文件夹", systemImage: "folder.badge.plus").frame(maxWidth: .infinity, minHeight: 34)
+                }.buttonStyle(.bordered)
+            }.font(.subheadline.weight(.semibold)).minimumScaleFactor(0.8)
+            Menu {
+                Button("MKV · 双音轨与中英字幕") { sample("Tracks", "mkv") }
+                Button("MP4 · 单音轨") { sample("Pattern", "mp4") }
+            } label: {
+                Label("播放测试片", systemImage: "film").font(.subheadline).frame(minHeight: 36)
+            }
+        }
+    }
+
+    private func sample(_ name: String, _ ext: String) {
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext) else {
+            model.message = "没有找到测试文件。"
+            return
+        }
+        model.open(url, as: .video)
+    }
+
+    @ViewBuilder private var recent: some View {
+        if model.library.movies.count > 5 || !query.isEmpty {
+            TextField("搜索视频或位置", text: $query).textFieldStyle(.roundedBorder)
+        }
+        if movies.isEmpty {
+            if query.isEmpty {
+                ContentUnavailableView("暂无播放记录", systemImage: "clock.arrow.circlepath",
+                                       description: Text("打开视频后，这里会记住文件位置和观看进度。"))
+            } else { ContentUnavailableView.search(text: query) }
+        }
+        ForEach(movies) { movie in
+            HStack(spacing: 4) {
+                Button { model.reopen(movie) } label: {
+                    MovieRow(movie: movie, location: model.library.location(for: movie))
+                }.buttonStyle(.plain)
+                Menu {
+                    if let time = movie.resumeTime {
+                        Button("从 \(PlaybackState.clock(time)) 继续") { model.reopen(movie, mode: .resume) }
+                    }
+                    Button("从头开始") { model.reopen(movie, mode: .restart) }
+                    if !movie.sample {
+                        Button("查看所在位置", systemImage: "folder") { showLocation(movie) }
+                        Button("重新定位文件", systemImage: "scope") { choose(.relocate(movie.id)) }
+                    }
+                    Divider()
+                    Button("移除播放记录", systemImage: "trash", role: .destructive) { model.removeMovie(movie) }
+                } label: { more }.accessibilityLabel("管理 \(movie.name)")
+            }
+            Divider()
+        }
+    }
+
+    private func showLocation(_ movie: Movie) {
+        if let place = model.library.places.first(where: { $0.id == movie.folderID }),
+           let relative = movie.relativePath {
+            model.browse(place, components: relative.split(separator: "/").dropLast().map(String.init))
+        } else if let place = model.library.places.first(where: { $0.path == parent(movie) }) {
+            model.browse(place)
+        } else {
+            filter = parent(movie)
+            query = ""
+        }
+    }
+
+    @ViewBuilder private var locations: some View {
+        if model.library.places.isEmpty && recentLocations.isEmpty {
+            ContentUnavailableView("还没有保存的位置", systemImage: "folder",
+                                   description: Text("添加文件夹即可浏览其中的视频，并为常用位置命名、置顶。"))
+        }
+        if !model.library.places.isEmpty { Text("已授权文件夹").font(.headline) }
+        ForEach(model.library.orderedPlaces) { place in
+            HStack {
+                Button { model.browse(place) } label: {
+                    locationRow(place.name, MediaLibrary.displayPath(URL(fileURLWithPath: place.path)),
+                                place.pinned ? "pin.fill" : "folder.fill")
+                }.buttonStyle(.plain)
+                Menu {
+                    Button(place.pinned ? "取消置顶" : "置顶", systemImage: "pin") {
+                        model.editPlace(place, togglePin: true)
+                    }
+                    Button("修改名称", systemImage: "pencil") { alias = place.alias; editing = place }
+                    Button("移除位置", systemImage: "minus.circle", role: .destructive) { model.removePlace(place) }
+                } label: { more }.accessibilityLabel("管理位置 \(place.name)")
+            }
+            Divider()
+        }
+        if !recentLocations.isEmpty {
+            Text("最近位置").font(.headline)
+            ForEach(recentLocations) { movie in
+                Button { filter = parent(movie); query = "" } label: {
+                    locationRow(movie.location, "仅显示已打开的视频", "clock")
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func locationRow(_ name: String, _ detail: String, _ icon: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.title2).foregroundStyle(.mint).frame(width: 38)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }.lineLimit(2).truncationMode(.middle)
+            Spacer()
+        }.frame(minHeight: 48).contentShape(Rectangle())
+    }
+
+    private var more: some View {
+        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func folderContents(_ listing: DirectoryListing) -> some View {
+        HStack {
+            Button {
+                if listing.components.isEmpty { model.directory = nil; places = true; filter = nil }
+                else { model.browse(listing.place, components: Array(listing.components.dropLast()), grant: listing.root) }
+            } label: { Label("返回", systemImage: "chevron.left") }
+            Spacer()
+            Button("资料库") { model.directory = nil; filter = nil }
+        }.frame(minHeight: 44)
+        Text(([listing.place.name] + listing.components).joined(separator: " › ")).font(.title3.bold())
+        if listing.entries.isEmpty {
+            ContentUnavailableView("没有可播放的视频", systemImage: "film")
+        }
+        ForEach(listing.entries) { entry in
+            Button { model.select(entry) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: entry.directory ? "folder.fill" : "play.circle")
+                        .foregroundStyle(.mint).font(.title3)
+                    Text(entry.name).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
+                    Spacer()
+                    if entry.directory { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Divider()
+        }
+    }
+}
+
+private struct MovieRow: View {
+    let movie: Movie
+    let location: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Color.mint.opacity(0.12)
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    VStack(spacing: 5) {
+                        Image(systemName: "film").font(.title3)
+                        Text((movie.name as NSString).pathExtension.uppercased()).font(.caption2.bold())
+                    }.foregroundStyle(.mint)
+                }
+            }
+            .frame(width: 88, height: 62).clipShape(.rect(cornerRadius: 9))
+            .task(id: movie.id) { image = UIImage(contentsOfFile: Cover.url(movie.id).path) }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(movie.name).font(.subheadline.bold()).lineLimit(1).truncationMode(.middle)
+                Text(location).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                ProgressView(value: min(1, movie.elapsed / max(1, movie.duration)))
+                HStack {
+                    Text(movie.finished ? "已看完" : "\(PlaybackState.clock(movie.elapsed)) / \(PlaybackState.clock(movie.duration))")
+                    Spacer(minLength: 2)
+                    Text(movie.lastPlayed, style: .relative).lineLimit(1)
+                }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.contentShape(Rectangle())
+    }
+}

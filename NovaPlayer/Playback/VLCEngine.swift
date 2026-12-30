@@ -48,6 +48,7 @@ final class VLCEngine: PlaybackEngine {
         state.audioID = p.currentAudioTrackIndex
         state.subtitleID = p.currentVideoSubTitleIndex
         state.delayMS = p.currentVideoSubTitleDelay / 1000
+        state.audioDelayMS = p.currentAudioPlaybackDelay / 1000
         return state
     }
 
@@ -68,5 +69,19 @@ final class VLCEngine: PlaybackEngine {
 
     func setDelay(milliseconds: Int) {
         player?.currentVideoSubTitleDelay = PlaybackState.delayUS(milliseconds)
+    }
+
+    func setAudioDelay(milliseconds: Int) {
+        player?.currentAudioPlaybackDelay = PlaybackState.delayUS(milliseconds)
+    }
+
+    func setRate(_ rate: Float) { player?.rate = rate }
+
+    func setPicture(_ picture: Picture) {
+        guard let filter = player?.adjustFilter else { return }
+        filter.brightness.value = NSNumber(value: picture.brightness)
+        filter.contrast.value = NSNumber(value: picture.contrast)
+        filter.saturation.value = NSNumber(value: picture.saturation)
+        filter.isEnabled = picture != Picture()
     }
 }

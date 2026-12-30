@@ -4,6 +4,12 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		BBBBBBBBBBBBBBBBBBBBBB20 /* ControlPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ControlPanel.swift"; sourceTree = "<group>"; };
+		BBBBBBBBBBBBBBBBBBBBBB21 /* Build ControlPanel.swift */ = {isa = PBXBuildFile; fileRef = BBBBBBBBBBBBBBBBBBBBBB20; };
+		BBBBBBBBBBBBBBBBBBBBBB10 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryView.swift"; sourceTree = "<group>"; };
+		BBBBBBBBBBBBBBBBBBBBBB11 /* Build LibraryView.swift */ = {isa = PBXBuildFile; fileRef = BBBBBBBBBBBBBBBBBBBBBB10; };
+		BBBBBBBBBBBBBBBBBBBBBB00 /* MediaLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MediaLibrary.swift"; sourceTree = "<group>"; };
+		BBBBBBBBBBBBBBBBBBBBBB01 /* Build MediaLibrary.swift */ = {isa = PBXBuildFile; fileRef = BBBBBBBBBBBBBBBBBBBBBB00; };
 		AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -106,7 +112,7 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA15 /* NovaPlayer Group */ = {
 			isa = PBXGroup;
-			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, );
+			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB20 /* ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB10 /* LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB00 /* MediaLibrary.swift */, );
 			path = NovaPlayer;
 			sourceTree = "<group>";
 		};
@@ -187,7 +193,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayer;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -204,7 +210,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayer;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -224,7 +230,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA22 /* NovaPlayer Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, );
+			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB21 /* Build ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB11 /* Build LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB01 /* Build MediaLibrary.swift */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AAAAAAAAAAAAAAAAAAAAAA23 /* NovaPlayer Frameworks */ = {
@@ -263,7 +269,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -278,7 +284,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";

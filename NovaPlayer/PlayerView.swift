@@ -7,7 +7,8 @@ struct PlayerView: View {
     @State private var importing = false
     @State private var kind = ImportKind.video
     @State private var showControls = true
-    @State private var showDelay = false
+    @State private var panel: PanelPage?
+    @State private var remember = false
     @State private var scrub: Double?
 
     private var state: PlaybackState { model.state }
@@ -21,9 +22,9 @@ struct PlayerView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation { showControls.toggle() } }
             if !active {
-                welcome
+                LibraryView(model: model, choose: choose)
             } else {
-                if showControls || state.phase != .playing {
+                if panel == nil && (showControls || state.phase != .playing) {
                     controls
                 }
                 if state.phase == .loading {
@@ -33,7 +34,18 @@ struct PlayerView: View {
                     Text("无法播放，请检查格式和文件访问权限。")
                         .padding().background(.regularMaterial, in: .rect(cornerRadius: 16))
                 }
+                if panel != nil { ControlPanel(model: model, page: $panel, choose: choose) }
             }
+            if model.busy {
+                Color.black.opacity(0.28).ignoresSafeArea()
+                ProgressView("正在访问文件…").padding().background(.regularMaterial, in: .capsule)
+            }
+            if let request = model.pending { resumeCard(request.movie) }
+        }
+        .onChange(of: active) { _, _ in
+            showControls = true
+            scrub = nil
+            panel = nil
         }
         .statusBarHidden(active && !showControls && state.phase == .playing)
         .task(id: active) {
@@ -44,11 +56,11 @@ struct PlayerView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.engine.pause() }
+            if phase == .background { model.pause() }
         }
         .onDisappear { model.close() }
         // Some providers expose MKV and ASS only as generic data. Validate the extension on return.
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: kind == .folder ? [.folder] : [.data]) { result in
             switch result {
             case .success(let url):
                 scrub = nil
@@ -58,48 +70,54 @@ struct PlayerView: View {
                 if (error as? CocoaError)?.code != .userCancelled { model.message = error.localizedDescription }
             }
         }
+        .alert("找不到原视频", isPresented: Binding(
+            get: { model.missing != nil }, set: { if !$0 { model.missing = nil } }
+        ), presenting: model.missing) { movie in
+            Button("重新定位文件") { choose(.relocate(movie.id)) }
+            Button("取消", role: .cancel) {}
+        } message: { movie in
+            Text("记录和进度已保留。请连接存储设备、下载云端文件或重新选择「\(movie.name)」。")
+        }
         .alert("NovaPlayer", isPresented: Binding(
             get: { model.message != nil }, set: { if !$0 { model.message = nil } }
         )) { Button("好", role: .cancel) {} } message: { Text(model.message ?? "") }
     }
 
     private func choose(_ type: ImportKind) {
-        if type == .subtitle && state.phase == .playing {
-            model.engine.pause()
-        }
+        if state.phase == .playing { model.pause() }
         kind = type
         importing = true
     }
 
-    private var welcome: some View {
+    private func resumeCard(_ movie: Movie) -> some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.05, green: 0.14, blue: 0.17), .black],
-                           startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-            VStack(spacing: 18) {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 66)).foregroundStyle(.mint)
-                Text("NovaPlayer").font(.largeTitle.bold())
-                Text("本地播放 · 多音轨 · 外挂字幕").font(.subheadline).foregroundStyle(.secondary)
-                Button { choose(.video) } label: {
-                    Label("打开视频", systemImage: "folder.fill")
-                        .font(.headline).frame(maxWidth: 280).padding(.vertical, 9)
-                }
-                .buttonStyle(.borderedProminent).foregroundStyle(.black).buttonBorderShape(.capsule)
-                Menu {
-                    Button("MKV · 双音轨与中英字幕") { sample("Tracks", "mkv") }
-                    Button("MP4 · 单音轨") { sample("Pattern", "mp4") }
-                } label: { Label("播放测试片", systemImage: "film") }
-            }.padding()
-        }
+            Color.black.opacity(0.65).ignoresSafeArea().onTapGesture { model.pending = nil }
+            ViewThatFits(in: .vertical) {
+                resumeOptions(movie)
+                ScrollView { resumeOptions(movie) }
+            }
+            .padding(20).frame(maxWidth: 360)
+            .background(.regularMaterial, in: .rect(cornerRadius: 22)).padding(12)
+        }.onAppear { remember = false }
     }
 
-    private func sample(_ name: String, _ ext: String) {
-        guard let url = Bundle.main.url(forResource: name, withExtension: ext) else {
-            model.message = "没有找到测试文件。"
-            return
-        }
-        showControls = true
-        model.open(url, as: .video)
+    private func resumeOptions(_ movie: Movie) -> some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text(movie.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button { model.pending = nil } label: { icon("xmark", "取消") }
+            }
+            ProgressView(value: min(1, movie.elapsed / max(1, movie.duration)))
+            Button { model.decide(resume: true, remember: remember) } label: {
+                Label("从 \(PlaybackState.clock(movie.elapsed)) 继续播放", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+            Button { model.decide(resume: false, remember: remember) } label: {
+                Text("从头开始").frame(maxWidth: .infinity, minHeight: 32)
+            }.buttonStyle(.bordered)
+            Toggle("记住选择，应用于所有视频", isOn: $remember).font(.footnote)
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private var controls: some View {
@@ -108,7 +126,8 @@ struct PlayerView: View {
                 Button { scrub = nil; model.close() } label: { icon("xmark", "关闭视频") }
                 Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Button { choose(.video) } label: { icon("folder", "打开其他视频") }
+                Button { panel = .sound } label: { icon("slider.horizontal.3", "控制窗口") }
+                Button { panel = .main } label: { icon("ellipsis.circle", "主菜单") }
             }
             .padding(.horizontal, 12).padding(.bottom, 14)
             .background(LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
@@ -121,7 +140,7 @@ struct PlayerView: View {
                         set: { scrub = $0 }
                     ), in: 0...max(1, state.duration)) { editing in
                         if !editing, let position = scrub {
-                            model.engine.seek(seconds: position)
+                            model.seek(position)
                             scrub = nil
                         }
                     }
@@ -136,18 +155,17 @@ struct PlayerView: View {
                         default: icon("play.fill", "播放")
                         }
                     }.disabled(state.phase == .loading)
-                    Button { model.engine.seek(seconds: state.elapsed - 10) } label: {
+                    Button { model.seek(state.elapsed - 10) } label: {
                         icon("gobackward.10", "后退十秒")
                     }.disabled(!state.canSeek)
-                    Button { model.engine.seek(seconds: state.elapsed + 10) } label: {
+                    Button { model.seek(state.elapsed + 10) } label: {
                         icon("goforward.10", "前进十秒")
                     }.disabled(!state.canSeek)
                     Spacer(minLength: 0)
                     audioMenu
                     subtitleMenu
-                    Button { showDelay = true } label: { icon("timer", "字幕同步") }
+                    Button { panel = .subtitle } label: { icon("timer", "字幕同步") }
                         .disabled(state.subtitles.isEmpty)
-                        .popover(isPresented: $showDelay) { delayPanel }
                 }
             }
             .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 6)
@@ -164,7 +182,7 @@ struct PlayerView: View {
     private var audioMenu: some View {
         Menu {
             ForEach(state.audio) { track in
-                Button { model.engine.selectAudio(track.id) } label: {
+                Button { model.selectAudio(track.id) } label: {
                     if track.id == state.audioID { Label(track.name, systemImage: "checkmark") }
                     else { Text(track.name) }
                 }
@@ -188,12 +206,12 @@ struct PlayerView: View {
                 }
             }
             Divider()
-            Button { model.engine.selectSubtitle(-1) } label: {
+            Button { model.selectSubtitle(-1) } label: {
                 if state.subtitleID < 0 { Label("关闭字幕", systemImage: "checkmark") }
                 else { Text("关闭字幕") }
             }
             ForEach(state.subtitles) { track in
-                Button { model.engine.selectSubtitle(track.id) } label: {
+                Button { model.selectSubtitle(track.id) } label: {
                     if track.id == state.subtitleID { Label(track.name, systemImage: "checkmark") }
                     else { Text(track.name) }
                 }
@@ -202,24 +220,6 @@ struct PlayerView: View {
         .disabled(state.phase != .playing && state.phase != .paused)
     }
 
-    private var delayPanel: some View {
-        VStack(spacing: 16) {
-            Text("字幕同步").font(.headline)
-            Text(String(format: "%+.1f 秒", Double(state.delayMS) / 1000))
-                .font(.title.monospacedDigit())
-            HStack {
-                Button("提前 0.1 秒") { adjust(-100) }
-                Button("延后 0.1 秒") { adjust(100) }
-            }.buttonStyle(.bordered)
-            Button("复位") { adjust(-state.delayMS) }
-        }
-        .padding(24).presentationCompactAdaptation(.popover)
-    }
-
-    private func adjust(_ delta: Int) {
-        model.engine.setDelay(milliseconds: state.delayMS + delta)
-        model.refresh()
-    }
 }
 
 private struct Surface: UIViewRepresentable {

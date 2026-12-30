@@ -78,3 +78,140 @@ final class PlaybackTests: XCTestCase {
         throw CancellationError()
     }
 }
+
+
+final class LibraryTests: XCTestCase {
+    private func temporaryDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
+    func testIdentityAndPersistence() throws {
+        var library = MediaLibrary()
+        var a = Movie(key: "/a/movie.mp4", name: "movie.mp4", location: "a")
+        let b = Movie(key: "/b/movie.mp4", name: "movie.mp4", location: "b")
+        library.put(a)
+        library.put(b)
+        a.record(PlaybackState(phase: .paused, elapsed: 11, duration: 40))
+        a.subtitleID = -1
+        a.rate = 1.5
+        library.put(a)
+        library.mode = .resume
+        let file = try temporaryDirectory().appendingPathComponent("library.json")
+        try library.save(to: file)
+        let loaded = try MediaLibrary.load(from: file)
+        XCTAssertEqual(loaded.movies.map(\.id), [a.id, b.id])
+        XCTAssertEqual(loaded.movies.first?.resumeTime, 11)
+        XCTAssertEqual(loaded.movies.first?.rate, 1.5)
+        XCTAssertEqual(loaded.movies.first?.subtitleID, -1)
+        XCTAssertEqual(loaded.mode, .resume)
+    }
+
+    func testResumeThresholdsAndEnd() {
+        var movie = Movie(key: "sample:Tracks.mkv", name: "Tracks.mkv", location: "内置测试片")
+        movie.record(PlaybackState(phase: .paused, elapsed: 1, duration: 12))
+        XCTAssertNil(movie.resumeTime)
+        movie.record(PlaybackState(phase: .paused, elapsed: 5, duration: 12))
+        XCTAssertEqual(movie.resumeTime, 5)
+        movie.record(PlaybackState(phase: .paused, elapsed: 11.8, duration: 12))
+        XCTAssertNil(movie.resumeTime)
+        movie.record(PlaybackState(phase: .ended))
+        XCTAssertTrue(movie.finished)
+        XCTAssertNil(movie.resumeTime)
+        XCTAssertEqual(movie.elapsed, 12)
+    }
+
+    func testFolderGrantAndSubdirectories() throws {
+        let dir = try temporaryDirectory()
+        let sub = dir.appendingPathComponent("剧集")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        for name in ["10.MKV", "2.mp4", ".hidden.mp4", "notes.txt", "字幕.srt"] {
+            try Data([0]).write(to: sub.appendingPathComponent(name))
+        }
+        let grant = OpenFile(dir)
+        var library = MediaLibrary()
+        let original = library.register(dir, bookmark: try grant.bookmark())
+        library.places[0].pinned = true
+        library.places[0].alias = "追剧"
+        let place = library.register(dir, bookmark: try grant.bookmark())
+        XCTAssertEqual(place.id, original.id)
+        XCTAssertEqual(place.name, "追剧")
+        XCTAssertTrue(place.pinned)
+        XCTAssertEqual(library.places.count, 1)
+        let root = try OpenFile.resolve(place.bookmark)
+        let listing = try DirectoryListing.read(place, root: root, components: ["剧集"])
+        XCTAssertEqual(listing.entries.map(\.name), ["2.mp4", "10.MKV"])
+        XCTAssertNil(root.child("../outside.mp4"))
+        var movie = Movie(key: "video", name: "2.mp4", location: "剧集")
+        movie.folderID = place.id
+        movie.relativePath = listing.relative(movie.name)
+        XCTAssertEqual(library.location(for: movie), "追剧 › 剧集")
+        XCTAssertTrue(try XCTUnwrap(OpenFile.reopen(movie, in: place)).readable)
+        XCTAssertNil(OpenFile.reopen(movie, in: nil))
+    }
+
+    @MainActor
+    func testResumeWaitsForSeekableVideoAndKeepsProgressUntilConfirmed() async throws {
+        let engine = TestEngine()
+        let store = try temporaryDirectory().appendingPathComponent("test.json")
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        let model = PlayerModel(engine: engine, storage: store)
+        model.open(url, as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 6, duration: 12, canSeek: true)
+        model.refresh()
+        model.setRate(1.5)
+        model.close()
+        let restored = PlayerModel(engine: engine, storage: store)
+        restored.open(url, as: .video)
+        XCTAssertEqual(restored.pending?.movie.resumeTime, 6)
+        restored.decide(resume: true, remember: true)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12)
+        restored.refresh()
+        XCTAssertEqual(engine.rate, 1.5)
+        XCTAssertNil(engine.target)
+        engine.state.canSeek = true
+        restored.refresh()
+        XCTAssertEqual(engine.target, 6)
+        restored.checkpoint()
+        XCTAssertEqual(restored.library.movies.first?.elapsed, 6)
+        engine.state.elapsed = 7
+        restored.pause()
+        restored.close()
+        XCTAssertEqual(restored.library.movies.first?.elapsed, 7)
+        XCTAssertEqual(try MediaLibrary.load(from: store).mode, .resume)
+        restored.setMode(.ask)
+        restored.open(url, as: .video)
+        restored.decide(resume: false, remember: true)
+        engine.state = PlaybackState(phase: .playing, elapsed: 0, duration: 12, canSeek: true)
+        restored.refresh()
+        XCTAssertNil(engine.target)
+        XCTAssertEqual(restored.library.mode, .restart)
+        restored.close()
+        restored.removeMovie(try XCTUnwrap(restored.library.movies.first))
+        XCTAssertTrue(try MediaLibrary.load(from: store).movies.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+}
+
+@MainActor
+private final class TestEngine: PlaybackEngine {
+    let surface = UIView()
+    var state = PlaybackState()
+    var target: Double?
+    var rate: Float = 1
+    func open(_ url: URL) { state = PlaybackState(phase: .loading); target = nil; rate = 1 }
+    func close() { state = PlaybackState() }
+    func snapshot() -> PlaybackState { state }
+    func play() { state.phase = .playing }
+    func pause() { state.phase = .paused }
+    func seek(seconds: Double) { target = seconds }
+    func selectAudio(_ id: Int32) { state.audioID = id }
+    func selectSubtitle(_ id: Int32) { state.subtitleID = id }
+    func attachSubtitle(_ url: URL) -> Bool { false }
+    func setDelay(milliseconds: Int) { state.delayMS = milliseconds }
+    func setAudioDelay(milliseconds: Int) { state.audioDelayMS = milliseconds }
+    func setRate(_ rate: Float) { self.rate = rate }
+    func setPicture(_ picture: Picture) {}
+}

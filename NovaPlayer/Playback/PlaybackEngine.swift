@@ -1,6 +1,12 @@
 import Foundation
 import UIKit
 
+struct Picture: Equatable {
+    var brightness: Float = 1
+    var contrast: Float = 1
+    var saturation: Float = 1
+}
+
 struct Track: Identifiable, Equatable {
     let id: Int32
     let name: String
@@ -29,6 +35,7 @@ struct PlaybackState: Equatable {
     var audioID: Int32 = -1
     var subtitleID: Int32 = -1
     var delayMS = 0
+    var audioDelayMS = 0
 
     static func clock(_ seconds: Double) -> String {
         let s = Int(max(0, seconds))
@@ -54,4 +61,7 @@ protocol PlaybackEngine: AnyObject {
     func selectSubtitle(_ id: Int32)
     func attachSubtitle(_ url: URL) -> Bool
     func setDelay(milliseconds: Int)
+    func setAudioDelay(milliseconds: Int)
+    func setRate(_ rate: Float)
+    func setPicture(_ picture: Picture)
 }
