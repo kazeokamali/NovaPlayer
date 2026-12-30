@@ -15,7 +15,7 @@ xcodebuild build -workspace NovaPlayer.xcworkspace -scheme NovaPlayer \
     CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}"
 
 app="$work/DerivedData/Build/Products/Release-iphoneos/NovaPlayer.app"
-xcrun lipo -verify_arch arm64 "$app/NovaPlayer"
+xcrun lipo "$app/NovaPlayer" -verify_arch arm64
 mkdir "$work/Payload"
 ditto --norsrc --noextattr "$app" "$work/Payload/NovaPlayer.app"
 ipa=NovaPlayer-unsigned.ipa
