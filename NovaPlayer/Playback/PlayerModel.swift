@@ -93,6 +93,7 @@ final class PlayerModel: ObservableObject {
     @Published private var scrubWasPlaying: Bool?
     var isScrubbing: Bool { scrubWasPlaying != nil }
     private var listeningInBackground = false
+    @Published private(set) var videoRestartPending = false
     private var languageAttempts = 0
     private var nextLanguageCheck = Date.distantPast
     private var languageAudio = false
@@ -158,7 +159,7 @@ final class PlayerModel: ObservableObject {
     func dismissNetwork() {
         defer { returnAfterNetwork = nil }
         guard let key = returnAfterNetwork, key == currentKey, foreground, state.phase == .paused else { return }
-        engine.play()
+        resumePlayback()
     }
 
     func favorite(_ source: NetworkMedia, name: String) {
@@ -511,9 +512,15 @@ final class PlayerModel: ObservableObject {
         foreground = value
         if value {
             if listeningInBackground {
-                _ = engine.suspendVideo(false)
                 listeningInBackground = false
                 refresh(allowAdvance: false)
+                guard state.phase == .playing || state.phase == .paused else { return }
+                if !engine.suspendVideo(false) {
+                    // Do not briefly replay sound when returning after a remote pause,
+                    // timer expiry, phone call or headphone disconnection.
+                    if state.phase == .paused { videoRestartPending = true }
+                    else { restart(at: state.elapsed) }
+                }
             }
             return
         }
@@ -564,7 +571,7 @@ final class PlayerModel: ObservableObject {
         switch action {
         case .play where state.phase == .paused, .toggle where state.phase == .paused:
             try? AVAudioSession.sharedInstance().setActive(true)
-            engine.play()
+            resumePlayback()
         case .pause, .toggle: pause()
         case .position(let time):
             if canScrub, time.isFinite { seek(min(timelineDuration, max(0, time))) }
@@ -625,7 +632,7 @@ final class PlayerModel: ObservableObject {
             scrubTarget = target
             scrubDeadline = .now.advanced(by: .milliseconds(1500))
         }
-        if resume && state.phase != .ended { engine.play() }
+        if resume && state.phase != .ended { resumePlayback() }
     }
 
     func skip(forward: Bool) {
@@ -647,7 +654,7 @@ final class PlayerModel: ObservableObject {
     func endNavigation() {
         defer { resumeAfterNavigator = nil }
         guard let key = resumeAfterNavigator, currentKey == key, foreground, state.phase == .paused else { return }
-        engine.play()
+        resumePlayback()
     }
 
     func preview(at time: Double) async -> Data? {
@@ -949,6 +956,7 @@ final class PlayerModel: ObservableObject {
 
     private func restart(at position: Double) {
         guard let video else { return }
+        videoRestartPending = false
         endedInSystem = false
         scrubTarget = nil
         scrubWasPlaying = nil
@@ -1268,7 +1276,7 @@ final class PlayerModel: ObservableObject {
     func endTranscript() {
         defer { resumeAfterTranscript = nil }
         guard let key = resumeAfterTranscript, key == currentKey, foreground, state.phase == .paused else { return }
-        engine.play()
+        resumePlayback()
     }
 
     func checkpoint() {
@@ -1343,10 +1351,15 @@ final class PlayerModel: ObservableObject {
         checkpoint()
     }
 
+    private func resumePlayback() {
+        if videoRestartPending { restart(at: timelinePosition) }
+        else { engine.play() }
+    }
+
     func toggle() {
         switch state.phase {
         case .playing: pause()
-        case .paused: engine.play()
+        case .paused: resumePlayback()
         case .ended, .failed:
             restart(at: loop.enabled ? (loop.a ?? 0) : 0)
         default: break
@@ -1368,6 +1381,7 @@ final class PlayerModel: ObservableObject {
         checkpoint()
         engine.close()
         video = nil
+        videoRestartPending = false
         listeningInBackground = false
         reloadAudio = nil
         pendingAudio = nil

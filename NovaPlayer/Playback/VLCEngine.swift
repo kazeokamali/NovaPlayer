@@ -100,6 +100,10 @@ final class VLCEngine: PlaybackEngine {
             suspendedVideoID = id
             player.currentVideoTrackIndex = -1
         } else if let id = suspendedVideoID {
+            // MobileVLCKit 3.7 can report "playing" but never recreate the video
+            // output after reselecting a disabled video track. Rebuild seekable
+            // inputs at their saved clock. Live inputs must stay connected.
+            if player.isSeekable && (player.media?.length.intValue ?? 0) > 0 { return false }
             player.currentVideoTrackIndex = id
             suspendedVideoID = nil
         }

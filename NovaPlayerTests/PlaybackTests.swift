@@ -293,7 +293,8 @@ final class PlaybackTests: XCTestCase {
         model.setForeground(true)
         try await waitFor(engine) { state in
             model.refresh()
-            return state.phase == .playing && state.videoSize.width == 640 && state.audio.count == 3
+            return state.phase == .playing && state.videoSize.width == 640 && state.audio.count == 3 &&
+                state.elapsed > start + 0.2 && model.externalAudio[state.audioID]?.url == wav && model.canNavigate
         }
         XCTAssertNil(model.message)
     }
@@ -650,11 +651,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(engine.state.phase, .playing)
         model.audioInterrupted()
         XCTAssertEqual(engine.state.phase, .paused)
+        engine.requiresNewDecoder = true
         model.setForeground(true)
         XCTAssertFalse(engine.videoSuspended)
         XCTAssertEqual(model.state.phase, .paused)
+        XCTAssertTrue(model.videoRestartPending)
         model.showNavigator()
         XCTAssertFalse(model.supportsRemoteControls)
+        model.showingNavigator = false
+        model.endNavigation()
+        XCTAssertEqual(engine.state.phase, .paused)
+        model.toggle()
+        XCTAssertFalse(model.videoRestartPending)
+        XCTAssertEqual(engine.state.phase, .loading)
+        XCTAssertEqual(model.timelinePosition, 5)
     }
 
     @MainActor
@@ -1773,8 +1783,12 @@ private final class TestEngine: PlaybackEngine {
     func selectAudio(_ id: Int32) { state.audioID = id }
     func selectSubtitle(_ id: Int32) { state.subtitleID = id }
     var videoSuspended = false
+    var requiresNewDecoder = false
     var frameSteps = 0
-    func suspendVideo(_ suspended: Bool) -> Bool { videoSuspended = suspended; return true }
+    func suspendVideo(_ suspended: Bool) -> Bool {
+        videoSuspended = suspended
+        return suspended || !requiresNewDecoder
+    }
     func stepForward() { frameSteps += 1 }
     func attachAudio(_ url: URL) -> Bool { true }
     func attachSubtitle(_ url: URL) -> Bool { false }

@@ -73,6 +73,12 @@ struct PlayerView: View {
                 } else if panel == nil && controlsVisible {
                     controls
                 }
+                if model.videoRestartPending && panel == nil {
+                    Button { model.toggle() } label: {
+                        Label("继续播放并恢复画面", systemImage: "play.fill")
+                            .padding().background(.regularMaterial, in: .capsule)
+                    }
+                }
                 if state.phase == .loading {
                     ProgressView("正在打开视频…").padding().background(.ultraThinMaterial, in: .capsule)
                 }

@@ -64,6 +64,7 @@ protocol PlaybackEngine: AnyObject {
     func selectSubtitle(_ id: Int32)
     func attachAudio(_ url: URL) -> Bool
     func stepForward()
+    // False on resume requests a fresh decoder at the current playback position.
     func suspendVideo(_ suspended: Bool) -> Bool
     func attachSubtitle(_ url: URL) -> Bool
     func setDelay(milliseconds: Int)
