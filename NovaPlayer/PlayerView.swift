@@ -64,6 +64,9 @@ struct PlayerView: View {
     }
 
     private func choose(_ type: ImportKind) {
+        if type == .subtitle && state.phase == .playing {
+            model.engine.pause()
+        }
         kind = type
         importing = true
     }
@@ -173,6 +176,17 @@ struct PlayerView: View {
     private var subtitleMenu: some View {
         Menu {
             Button { choose(.subtitle) } label: { Label("加载外挂字幕", systemImage: "plus") }
+            if model.isSample {
+                Menu("试用外挂字幕") {
+                    ForEach(["srt", "ass"], id: \.self) { ext in
+                        Button(ext.uppercased()) {
+                            if let url = Bundle.main.url(forResource: "External", withExtension: ext) {
+                                model.open(url, as: .subtitle)
+                            }
+                        }
+                    }
+                }
+            }
             Divider()
             Button { model.engine.selectSubtitle(-1) } label: {
                 if state.subtitleID < 0 { Label("关闭字幕", systemImage: "checkmark") }

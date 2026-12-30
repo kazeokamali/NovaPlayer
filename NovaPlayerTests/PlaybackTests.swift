@@ -31,12 +31,20 @@ final class PlaybackTests: XCTestCase {
         let engine = VLCEngine()
         let movie = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
         let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first { $0.isKeyWindow })
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
         engine.surface.frame = screen.bounds
         screen.addSubview(engine.surface)
         defer { engine.close(); engine.surface.removeFromSuperview() }
         engine.open(movie)
-        try await waitFor(engine) { $0.elapsed > 0 && $0.audio.count == 2 && $0.subtitles.count == 2 }
+        try await waitFor(engine) {
+            $0.phase == .playing && $0.canSeek && $0.elapsed > 0 && $0.audio.count == 2 && $0.subtitles.count == 2
+        }
+        engine.pause()
+        try await waitFor(engine) { $0.phase == .paused }
+        engine.play()
+        try await waitFor(engine) { $0.phase == .playing }
+        engine.seek(seconds: 4)
+        try await waitFor(engine) { $0.elapsed >= 3.8 && $0.elapsed < 6 }
         let state = engine.snapshot()
         let audio = try XCTUnwrap(state.audio.first { $0.id != state.audioID })
         let subtitle = try XCTUnwrap(state.subtitles.first { $0.id != state.subtitleID })
@@ -54,7 +62,9 @@ final class PlaybackTests: XCTestCase {
             try await waitFor(engine) { $0.subtitles.count > previous && $0.subtitleID >= 0 }
         }
         engine.open(try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4")))
-        try await waitFor(engine) { $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty }
+        try await waitFor(engine) {
+            $0.elapsed > 0 && $0.audio.count == 1 && $0.subtitles.isEmpty && $0.delayMS == 0
+        }
     }
 
     @MainActor

@@ -34,6 +34,7 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var title = ""
     @Published var message: String?
     private var video: OpenFile?
+    var isSample: Bool { video?.url.deletingLastPathComponent().path == Bundle.main.bundlePath }
     private var sidecars: [OpenFile] = []
     private var pendingSubtitle: (ids: Set<Int32>, deadline: Date)?
 

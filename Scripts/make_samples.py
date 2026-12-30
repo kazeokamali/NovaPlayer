@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as scratch:
     mp4 = samples / "Pattern.mp4"
     run("-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=12",
         "-f", "lavfi", "-i", "sine=frequency=330:duration=12",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "27", "-g", "24",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "27", "-g", "24", "-bf", "0",
         "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart", mp4)
     run("-i", mp4, "-f", "lavfi", "-i", "sine=frequency=660:duration=12",
         "-i", subs[0], "-i", subs[1], "-map", "0:v", "-map", "0:a", "-map", "1:a",
