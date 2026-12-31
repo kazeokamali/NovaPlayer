@@ -14,6 +14,26 @@ final class TransferTests: XCTestCase {
         return try TransferRequest(header: Data(header.utf8), authority: "127.0.0.1:4000")
     }
 
+    func testFileSharingEnabledInHostApp() {
+        for key in ["UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"] {
+            XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: key) as? Bool, true, key)
+        }
+    }
+
+    func testRefreshFindsExternallyCopiedVideoAndKeepsSidecar() throws {
+        let dir = try temporaryFolder()
+        let root = OpenFile(dir)
+        let place = Place(path: dir.path, bookmark: try root.bookmark())
+        let before = try DirectoryListing.read(place, root: root, components: [])
+        XCTAssertTrue(before.entries.isEmpty)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv"))
+        try FileManager.default.copyItem(at: source, to: dir.appendingPathComponent("影片.mkv"))
+        try Data("字幕".utf8).write(to: dir.appendingPathComponent("影片.srt"))
+        let after = try DirectoryListing.read(before.place, root: before.root, components: before.components)
+        XCTAssertEqual(after.entries.map(\.name), ["影片.mkv"])
+        XCTAssertTrue(try XCTUnwrap(after.root.child("影片.srt")).readable)
+    }
+
     func testNamesAndLengths() throws {
         for bad in ["..%2fclip.mkv", "%2fclip.mp4", "x%5Cclip.mov", "%2eclip.avi", "a%00.mp4",
                     "%0Aclip.mkv", "clip.exe", "a.mp4.html", "a%3ab.mp4", "a%zz.mp4"] {

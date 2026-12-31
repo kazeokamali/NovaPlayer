@@ -95,6 +95,7 @@ struct SettingsView: View {
         List {
             Section("打开影片") {
                 Text("在“文件”中选中视频，轻点分享，选择 NovaPlayer。也可以从“打开视频”直接选择。把视频保存到“我的 iPhone”里的 NovaPlayer 文件夹后，可从“位置”进入。")
+                Text("首页「电脑传片」可选择 Wi-Fi 或 USB 数据线。用 iTunes 的「文件共享」或 Apple 设备的「文件」将视频添加到 NovaPlayer，再打开「位置 → 本机视频」。")
                 Text("添加文件夹后可以给位置命名、置顶或匹配同名字幕。文件移动后可在最近播放的更多菜单中重新定位。")
             }
             Section("播放中") {

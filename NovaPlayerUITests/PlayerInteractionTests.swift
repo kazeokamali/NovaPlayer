@@ -2,6 +2,28 @@ import XCTest
 
 final class PlayerInteractionTests: XCTestCase {
     @MainActor
+    func testUSBTransferOpensLocalVideos() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let transfer = app.buttons["library.transfer"]
+        XCTAssertTrue(transfer.waitForExistence(timeout: 6))
+        transfer.tap()
+        XCTAssertTrue(app.buttons["transfer.wifi"].waitForExistence(timeout: 5))
+        app.buttons["transfer.usb"].tap()
+        let open = app.buttons["transfer.usb.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["重新开启"].exists)
+        open.tap()
+        let refresh = app.buttons["library.refresh"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 6))
+        refresh.tap()
+        let title = app.staticTexts["library.folder.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "本机视频")
+    }
+
+    @MainActor
     func testTapAfterAutoHideRestoresWorkingControls() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

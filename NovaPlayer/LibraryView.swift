@@ -26,6 +26,7 @@ enum Cover {
 }
 
 struct LibraryView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var model: PlayerModel
     let choose: (ImportKind) -> Void
     private enum Section { case recent, playlist, bookmarks, places }
@@ -100,6 +101,11 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showingSettings) { SettingsView(model: model) }
         .onChange(of: filter) { _, _ in historyFilter = .all; query = "" }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, let listing = model.directory, listing.place.isDocumentsFolder {
+                refresh(listing)
+            }
+        }
         .onChange(of: model.directory?.components) { _, _ in directorySearch = "" }
         .confirmationDialog("移除播放记录、收藏和本片书签？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
@@ -143,7 +149,7 @@ struct LibraryView: View {
             }.font(.subheadline.weight(.semibold)).minimumScaleFactor(0.8)
             HStack(spacing: 12) {
                 Button { showingTransfer = true } label: {
-                    Label("电脑传片", systemImage: "wifi").frame(maxWidth: .infinity, minHeight: 44)
+                    Label("电脑传片", systemImage: "desktopcomputer").frame(maxWidth: .infinity, minHeight: 44)
                 }.accessibilityIdentifier("library.transfer")
                 Button { model.showNetwork() } label: {
                     Label("网络播放", systemImage: "globe").frame(maxWidth: .infinity, minHeight: 44)
@@ -288,6 +294,10 @@ struct LibraryView: View {
         Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
     }
 
+    private func refresh(_ listing: DirectoryListing) {
+        model.browse(listing.place, components: listing.components, grant: listing.root)
+    }
+
     @ViewBuilder private func folderContents(_ listing: DirectoryListing) -> some View {
         HStack {
             Button {
@@ -295,9 +305,13 @@ struct LibraryView: View {
                 else { model.browse(listing.place, components: Array(listing.components.dropLast()), grant: listing.root) }
             } label: { Label("返回", systemImage: "chevron.left") }
             Spacer()
+            Button { refresh(listing) } label: {
+                Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+            }.accessibilityLabel("刷新").accessibilityIdentifier("library.refresh").disabled(model.busy)
             Button("资料库") { model.directory = nil; filter = nil }
         }.frame(minHeight: 44)
         Text(([listing.place.name] + listing.components).joined(separator: " › ")).font(.title3.bold())
+            .accessibilityIdentifier("library.folder.title")
         if listing.entries.contains(where: { !$0.directory }) {
             Menu {
                 ForEach(model.library.playlists) { list in
@@ -313,13 +327,14 @@ struct LibraryView: View {
             }.buttonStyle(.bordered)
         }
         if listing.entries.isEmpty {
-            ContentUnavailableView("没有可播放的视频", systemImage: "film")
+            ContentUnavailableView("没有可播放的视频", systemImage: "film", description:
+                listing.place.isDocumentsFolder ? Text("从电脑拷贝完成后，轻点右上方的刷新按钮。字幕和音轨请在播放时加载。") : nil)
         }
         if !listing.entries.isEmpty {
             TextField("在当前文件夹搜索", text: $directorySearch).textFieldStyle(.roundedBorder).autocorrectionDisabled()
         }
         let visible = listing.entries.filter { directorySearch.isEmpty || $0.name.localizedStandardContains(directorySearch) }
-        if visible.isEmpty && !directorySearch.isEmpty { ContentUnavailableView.search(text: directorySearch) }
+        if !listing.entries.isEmpty && visible.isEmpty && !directorySearch.isEmpty { ContentUnavailableView.search(text: directorySearch) }
         ForEach(visible) { entry in
             Button { model.select(entry) } label: {
                 HStack(spacing: 14) {
