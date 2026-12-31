@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V1.1.0 构建 22 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V1.1.1 构建 23 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.1.0-22\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.1.1-23\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -35,11 +35,25 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.1.0-22\NovaPlayer-unsigned.ip
 
 重新打开 NovaPlayer。看到「打开视频」和「电脑传片」即表示应用已启动。
 
-## 五、用电脑浏览器传片
+## 五、电脑传片
 
-使用原来的账户和应用标识覆盖安装，无需卸载。安装后传片无需数据线，也不用启动 iLoader 或 iTunes。
+使用原来的账户和应用标识覆盖安装。不要先卸载，卸载会删除存在应用里的视频。传片无需运行 iLoader。
 
-1. 手机接入家里的 Wi-Fi，电脑连同一路由器，可用网线。在 NovaPlayer 首页点「电脑传片」，如系统询问本地网络权限，请允许。保持此页面在前台。
+### USB 数据线
+
+1. 用支持数据传输的 USB-C 线连接电脑和 iPhone。解锁手机，如出现「信任此电脑」，点「信任」并按提示输入锁屏密码。无需 Wi-Fi 或传片配对码。
+2. 打开电脑上能管理这台 iPhone 的应用，选下面一种方式即可。
+   - [iTunes](https://support.apple.com/zh-cn/guide/itunes/itns32636/12.13/windows/10) 点左上角手机图标，在左侧「设置」下点「文件共享」，选中 NovaPlayer，在文稿区点「添加文件」或「添加」。
+   - [Apple 设备](https://support.apple.com/zh-cn/120402) 在侧栏选择 iPhone，点「文件」，选 NovaPlayer，点「添加文件」。装了「Apple 设备」后优先到这里找手机。
+3. 选择 MP4、MKV 等视频，也可一起选中字幕和音轨，点「添加」。等待电脑完成拷贝后弹出设备。无需在手机上保持 NovaPlayer 打开。请保留电脑上的原文件，遇到同名提示时确认是否要覆盖。
+4. 在手机上打开 NovaPlayer，点「位置 → 本机视频」。V1.1.1 也可以点「电脑传片 → USB 数据线 → 查看本机视频」。如果先前已打开列表，点右上方的刷新按钮。只传了字幕或音轨时，列表不会增加影片，请在播放时从相应菜单加载。
+5. 若在 Windows 资源管理器中只看到照片目录，请回到第 2 步的应用。若未显示手机，先检查手机是否解锁、是否信任电脑，并尝试更换数据线和接口。
+
+### Wi-Fi 浏览器传片
+
+电脑无需安装客户端。
+
+1. 手机接入家里的 Wi-Fi，电脑连同一路由器，可用网线。在 NovaPlayer 首页点「电脑传片 → Wi-Fi 传片」，如系统询问本地网络权限，请允许。保持此页面在前台。
 2. 电脑打开 Edge 或 Chrome，在地址栏输入手机显示的完整地址，例如 `http://192.168.1.23:52107`。请以手机实际显示的地址为准，别漏掉末尾端口号。
 3. 输入 6 位配对码，点「连接」。拖入视频、字幕或音轨，或点「选择文件」批量传入。文件依次传输，同名会自动加序号。
 4. 等电脑显示「已保存」，点手机上的「查看本机视频」。以后点「位置 → 本机视频」即可打开。字幕和音轨保存在同一目录，可从播放中的字幕和音轨菜单选择。
@@ -153,4 +167,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.1.0-22/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.1.1-23/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
