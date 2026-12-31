@@ -124,12 +124,12 @@ BOOL NovaDecodeFrame(NSURL *source, NSTimeInterval seconds, NSInteger width, NSI
 
 // Per-player VLCLibrary. Never store log lines, input URLs or decoder object pointers.
 @interface NovaDecoderMonitor () <VLCLogging>
-@property (nonatomic) VLCLogLevel level;
 @property (atomic, copy, nullable) NSString *video;
 @property (atomic, copy, nullable) NSString *audio;
 @end
 
 @implementation NovaDecoderMonitor
+@synthesize level = _level;
 - (void)observePlayer:(id)player {
     self.level = kVLCLogLevelDebug;
     ((VLCMediaPlayer *)player).libraryInstance.loggers = @[self];
