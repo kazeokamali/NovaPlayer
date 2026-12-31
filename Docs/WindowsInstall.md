@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V1.1.1 构建 23 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V1.2.0 构建 27 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.1.1-23\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.2.0-27\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -46,7 +46,7 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.1.1-23\NovaPlayer-unsigned.ip
    - [iTunes](https://support.apple.com/zh-cn/guide/itunes/itns32636/12.13/windows/10) 点左上角手机图标，在左侧「设置」下点「文件共享」，选中 NovaPlayer，在文稿区点「添加文件」或「添加」。
    - [Apple 设备](https://support.apple.com/zh-cn/120402) 在侧栏选择 iPhone，点「文件」，选 NovaPlayer，点「添加文件」。装了「Apple 设备」后优先到这里找手机。
 3. 选择 MP4、MKV 等视频，也可一起选中字幕和音轨，点「添加」。等待电脑完成拷贝后弹出设备。无需在手机上保持 NovaPlayer 打开。请保留电脑上的原文件，遇到同名提示时确认是否要覆盖。
-4. 在手机上打开 NovaPlayer，点「位置 → 本机视频」。V1.1.1 也可以点「电脑传片 → USB 数据线 → 查看本机视频」。如果先前已打开列表，点右上方的刷新按钮。只传了字幕或音轨时，列表不会增加影片，请在播放时从相应菜单加载。
+4. 在手机上打开 NovaPlayer，点「位置 → 本机视频」。也可以点「电脑传片 → USB 数据线 → 查看本机视频」。如果先前已打开列表，点右上方的刷新按钮。只传了字幕或音轨时，列表不会增加影片，请在播放时从相应菜单加载。
 5. 若在 Windows 资源管理器中只看到照片目录，请回到第 2 步的应用。若未显示手机，先检查手机是否解锁、是否信任电脑，并尝试更换数据线和接口。
 
 ### Wi-Fi 浏览器传片
@@ -58,6 +58,16 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.1.1-23\NovaPlayer-unsigned.ip
 3. 输入 6 位配对码，点「连接」。拖入视频、字幕或音轨，或点「选择文件」批量传入。文件依次传输，同名会自动加序号。
 4. 等电脑显示「已保存」，点手机上的「查看本机视频」。以后点「位置 → 本机视频」即可打开。字幕和音轨保存在同一目录，可从播放中的字幕和音轨菜单选择。
 5. 传输为未加密的局域网 HTTP，只在可信网络使用。切到后台、退出页面或闲置 15 分钟会关闭服务。若断开，重新开启后输入新地址和配对码，重新传未完成的文件。连接失败时检查访客网络隔离、VPN 和本地网络权限。
+
+### V1.2.0 解码与字幕试用
+
+在这台电脑上，`build\iphone\1.2-test-media` 存放了可直接传到手机的测试文件。也可以使用自己的影片。
+
+1. 把整个文件夹内的文件添加到 NovaPlayer 文稿，打开「位置 → 本机视频」。先降低音量，Dual.mkv 带有测试音。
+2. 播放 Dual.mkv，点「… → 解码与画质」。先暂停，选「强制软解」，点「应用并重载」。确认进度和暂停状态，点片名查看「解码与输出」，恢复播放两秒再看采样帧率。试完恢复自动选择。
+3. 通过字幕菜单加载 Dual.gb.srt 或 Dual.big5.srt 作为主字幕，再点「加载第二字幕」选择 Dual.en.srt。检查上下两行并独立调节时间。主字幕换成 Dual.sup 后，画面下方在第 1、5、9 秒出现 PGS 字样，每次约两秒。
+4. 分别打开 HEVC10.mkv、AV1.mkv、VP9.webm 检查画面。Native-PQ.mp4 用来检查 HEVC 10 位、BT.2020 和 PQ 元数据及原生播放路径。它是短时合成图样，不能用来判断真实 HDR 高光、色彩或长时间功耗。
+5. 用自己的本地 MP4、MOV 或 M4V 试原生锐化、降噪、放大和 HDR 转 SDR。遇到需要外挂字幕、原有画面调节或多音轨的情况，点「返回播放器」。实测 Dolby Vision、HDR10+ 需要对应片源和显示设备。
 
 ### 测试播放控件
 
@@ -167,4 +177,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.1.1-23/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.2.0-27/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
