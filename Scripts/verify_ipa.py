@@ -57,6 +57,10 @@ def verify(path):
             types = {t for entry in info.get("CFBundleDocumentTypes", []) for t in entry.get("LSItemContentTypes", [])}
             require({"public.mpeg-4", "org.matroska.mkv"} <= types, "Missing video declarations")
             require("audio" in info.get("UIBackgroundModes", []), "Background audio missing")
+        if tuple(map(int, info["CFBundleShortVersionString"].split("."))) >= (1, 1, 0):
+            require(b"/pair" in ipa.read(APP + "Transfer.html") and b"/upload" in ipa.read(APP + "Transfer.html"),
+                    "Missing Wi-Fi upload page")
+            plistlib.loads(ipa.read(APP + "PrivacyInfo.xcprivacy"))
         executable = ipa.getinfo(APP + "NovaPlayer")
         require((executable.external_attr >> 16) & stat.S_IXUSR, "Executable permission missing")
         with ipa.open(executable) as stream:

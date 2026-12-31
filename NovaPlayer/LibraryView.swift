@@ -31,6 +31,8 @@ struct LibraryView: View {
     private enum Section { case recent, playlist, bookmarks, places }
     @State private var section: Section = .recent
     @State private var showingSettings = false
+    @State private var showingTransfer = false
+    @State private var openReceivedFiles = false
     @State private var historyFilter = HistoryFilter.all
     @State private var historyOrder = HistoryOrder.recent
     @State private var directorySearch = ""
@@ -86,6 +88,16 @@ struct LibraryView: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
+        .sheet(isPresented: $showingTransfer, onDismiss: {
+            if openReceivedFiles {
+                openReceivedFiles = false
+                section = .places
+                filter = nil
+                model.open(URL.documentsDirectory, as: .folder)
+            }
+        }) {
+            TransferView { openReceivedFiles = true }
+        }
         .sheet(isPresented: $showingSettings) { SettingsView(model: model) }
         .onChange(of: filter) { _, _ in historyFilter = .all; query = "" }
         .onChange(of: model.directory?.components) { _, _ in directorySearch = "" }
@@ -129,27 +141,15 @@ struct LibraryView: View {
                     Label("添加文件夹", systemImage: "folder.badge.plus").frame(maxWidth: .infinity, minHeight: 34)
                 }.buttonStyle(.bordered)
             }.font(.subheadline.weight(.semibold)).minimumScaleFactor(0.8)
-            HStack {
+            HStack(spacing: 12) {
+                Button { showingTransfer = true } label: {
+                    Label("电脑传片", systemImage: "wifi").frame(maxWidth: .infinity, minHeight: 44)
+                }.accessibilityIdentifier("library.transfer")
                 Button { model.showNetwork() } label: {
-                    Label("网络播放", systemImage: "globe").font(.subheadline.bold()).frame(minHeight: 40)
+                    Label("网络播放", systemImage: "globe").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                Spacer()
-                Menu {
-                    Button("MKV · 双音轨与中英字幕") { sample("Tracks", "mkv") }
-                    Button("MP4 · 单音轨") { sample("Pattern", "mp4") }
-                } label: {
-                    Label("播放测试片", systemImage: "film").font(.subheadline).frame(minHeight: 40)
-                }.accessibilityIdentifier("library.samples")
-            }
+            }.font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-    }
-
-    private func sample(_ name: String, _ ext: String) {
-        guard let url = Bundle.main.url(forResource: name, withExtension: ext) else {
-            model.message = "没有找到测试文件。"
-            return
-        }
-        model.open(url, as: .video)
     }
 
     @ViewBuilder private var recent: some View {

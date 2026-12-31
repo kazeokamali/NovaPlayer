@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>电脑传片 · NovaPlayer</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--mint:#70efd1;--dim:#a3b6bd}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0%,#11373d,transparent 58%),#091116;color:#edf8fa;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:760px;margin:auto;padding:8vh 24px}header,.row{display:flex;align-items:center;gap:12px}
+header{font-size:21px;font-weight:700}svg{width:38px;height:38px}header small{margin-left:auto;font-size:13px;color:var(--mint);font-weight:500}
+h1{font-size:clamp(28px,5vw,42px);margin:48px 0 5px;letter-spacing:-.03em}p{margin:0 0 24px;color:var(--dim)}
+section,form{padding:clamp(18px,4vw,32px);background:#132229;border:1px solid #284048;border-radius:21px}
+label{display:block;font-weight:600;margin-bottom:14px}input,button{font:inherit;border-radius:12px;border:0}
+input{flex:1;min-width:0;background:#0a161d;padding:12px 18px;font:600 22px/1.5 monospace;letter-spacing:.4em;border:1px solid #415760}
+button{background:var(--mint);color:#082521;font-weight:650;cursor:pointer;min-height:52px;padding:10px 24px}
+button:hover{filter:brightness(1.09)}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus{outline:2px solid var(--mint);outline-offset:2px}
+#drop{text-align:center;padding:36px 16px;border:1.5px dashed #578082;border-radius:15px}
+#drop.over{background:#184442;border-color:var(--mint)}#drop strong{display:block;font-size:21px}
+#drop p{font-size:14px;margin:4px 0 20px}#jobs{margin:0;padding:0;list-style:none}
+li{margin-top:18px;padding-top:16px;border-top:1px solid #2a4048}li span{overflow-wrap:anywhere;flex:1}
+li small{color:var(--mint);overflow-wrap:anywhere}li button{background:none;color:var(--mint);min-height:32px;font-size:14px;padding:0 4px}
+progress{display:block;margin-top:8px;width:100%;height:6px;accent-color:var(--mint)}
+footer{color:var(--dim);font-size:14px;margin-top:24px}#notice{color:#ffc18d;margin-top:12px}#notice:empty{display:none}
+</style>
+<main>
+<header><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M23 10 12 4Q6 1 6 9v22q0 7 6 4l20-12q4-3 0-6l-4-2" stroke="#70efd1" stroke-width="5.5" stroke-linejoin="round"/><path d="M27 1q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9" fill="white"/></svg>NovaPlayer<small id="status">等待配对</small></header>
+<h1>把视频传到 iPhone</h1>
+<p>请保持手机上的“电脑传片”页面打开。</p>
+<form id="pair">
+<label for="pin">输入手机上显示的 6 位配对码</label>
+<div class="row"><input id="pin" inputmode="numeric" type="text" autocomplete="off" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus><button id="connect">连接</button></div>
+</form>
+<section id="panel" hidden>
+<div id="drop"><strong>把文件拖到这里</strong><p>支持批量传入视频、字幕和音轨</p>
+<button id="choose">选择文件</button><input id="files" type="file" multiple hidden></div>
+<ul id="jobs" aria-live="polite"></ul>
+</section>
+<div role="alert" id="notice"></div>
+<footer>文件通过本地网络直接传输，HTTP 未加密，请仅在可信网络使用。<br>传完后在 NovaPlayer 的“位置 → 本机视频”中查看。同名文件会自动改名。</footer>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let key = '', busy = false;
+const queue = [];
+el('pair').onsubmit = async event => {
+  event.preventDefault();
+  el('connect').disabled = true;
+  el('notice').textContent = '';
+  try {
+    const r = await fetch('/pair', {method:'POST', headers:{'X-Nova-Code':el('pin').value}});
+    const text = await r.text();
+    if (!r.ok) { el('notice').textContent = text; return; }
+    key = text;
+    el('pin').value = '';
+    el('pair').hidden = true;
+    el('panel').hidden = false;
+    el('status').textContent = '已连接';
+    run();
+  } catch { el('notice').textContent = '连接失败，请核对手机显示的地址是否已改变。'; }
+  finally { el('connect').disabled = false; }
+};
+el('choose').onclick = () => el('files').click();
+el('files').onchange = e => { add(e.target.files); e.target.value = ''; };
+for (const event of ['dragover','drop']) window.addEventListener(event, e => e.preventDefault());
+const drop = el('drop');
+drop.ondragover = () => drop.classList.add('over');
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = event => { drop.classList.remove('over'); add(event.dataTransfer.files); };
+function add(files) {
+  for (const file of files) {
+    const item = document.createElement('li');
+    item.innerHTML = '<div class="row"><span></span><small>等待传输</small><button>取消</button></div><progress max="100" value="0"></progress>';
+    item.querySelector('span').textContent = file.name;
+    const job = {file, item, progress:item.querySelector('progress'), state:item.querySelector('small'), action:item.querySelector('button')};
+    el('jobs').append(item);
+    queue.push(job);
+    job.action.onclick = () => { queue.splice(queue.indexOf(job),1); item.remove(); };
+  }
+  run();
+}
+function run() {
+  if (busy || !key || !queue.length) return;
+  busy = true;
+  const job = queue.shift(), xhr = new XMLHttpRequest();
+  job.state.textContent = '准备传输';
+  job.action.onclick = () => xhr.abort();
+  xhr.open('PUT','/upload');
+  xhr.setRequestHeader('X-Nova-Key',key);
+  xhr.setRequestHeader('X-Nova-Name',encodeURIComponent(job.file.name));
+  xhr.upload.onprogress = e => {
+    if (e.lengthComputable) {
+      job.progress.value = e.loaded * 100 / e.total;
+      job.state.textContent = e.loaded === e.total ? '正在保存' : Math.floor(job.progress.value) + '%';
+    }
+  };
+  xhr.onload = () => {
+    if (xhr.status === 201) {
+      job.state.textContent = '已保存';
+      job.item.querySelector('span').textContent = xhr.responseText;
+      job.progress.value = 100;
+      job.action.remove();
+    } else {
+      if (xhr.status === 401) {
+        key = '';
+        el('pair').hidden = false;
+        el('status').textContent = '请重新配对';
+      }
+      fail(xhr.responseText || '未保存');
+    }
+  };
+  xhr.onerror = () => fail('连接中断，请检查手机');
+  xhr.onabort = () => fail('已取消');
+  function fail(message) {
+    job.state.style.color = '#ffc18d';
+    job.state.textContent = message;
+    job.action.textContent = '重试';
+    job.action.onclick = () => { job.item.remove(); add([job.file]); };
+  }
+  xhr.onloadend = () => { busy = false; run(); };
+  xhr.send(job.file);
+}
+</script>
+</html>

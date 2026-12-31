@@ -90,7 +90,7 @@
         <string>audio</string>
     </array>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>查找你选择的局域网视频服务，浏览并播放电脑或 NAS 上的共享视频。</string>
+    <string>开启电脑传片时接收同一 Wi-Fi 下的文件，也可浏览和播放电脑或 NAS 上的共享视频。</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_webdav._tcp</string>

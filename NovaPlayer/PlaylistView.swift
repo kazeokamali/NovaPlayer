@@ -62,12 +62,6 @@ struct PlaylistView: View {
                     Text("列表还是空的").font(.headline)
                     Text("可以一次选择多个视频，也可以从最近播放或文件夹添加。")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("加入两部测试片") {
-                        let urls = ["Tracks.mkv", "Pattern.mp4"].compactMap {
-                            Bundle.main.url(forResource: $0, withExtension: nil)
-                        }
-                        model.enqueueFiles(urls)
-                    }.buttonStyle(.bordered)
                 }.padding(.vertical, 16).frame(maxWidth: .infinity)
             } else {
                 if items.count > 5 || !query.isEmpty {

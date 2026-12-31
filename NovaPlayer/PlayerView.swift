@@ -2,7 +2,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PlayerView: View {
-    @StateObject private var model = PlayerModel(engine: VLCEngine())
+    @StateObject private var model: PlayerModel
+
+    init() {
+        var storage = MediaLibrary.storageURL
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-NovaPlaybackUITest") {
+            storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        }
+        #endif
+        _model = StateObject(wrappedValue: PlayerModel(engine: VLCEngine(), storage: storage))
+    }
     @Environment(\.scenePhase) private var scenePhase
     @State private var importing = false
     @State private var kind = ImportKind.video
@@ -118,6 +128,16 @@ struct PlayerView: View {
             if let request = model.pending { resumeCard(request.movie) }
         }
         .modifier(AudioLifecycle(model: model))
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-NovaPlaybackUITest"), !active,
+               let url = Bundle.main.url(forResource: "Tracks", withExtension: "mkv") {
+                // Keep the short fixture playing while XCUITest inspects the view hierarchy.
+                model.setPreferences(PlayerPreferences(controlTimeout: 6, defaultRate: 0.5))
+                model.open(url, as: .video)
+            }
+        }
+        #endif
         .onOpenURL { url in
             guard !importing else { return }
             panel = nil
@@ -381,17 +401,6 @@ struct PlayerView: View {
             Button { panel = .subtitle } label: { Label("字幕同步与样式", systemImage: "timer") }
             Button { choose(.subtitle) } label: { Label("加载外挂字幕", systemImage: "plus") }
             SubtitleActions(model: model)
-            if model.isSample {
-                Menu("试用外挂字幕") {
-                    ForEach(["srt", "ass"], id: \.self) { ext in
-                        Button(ext.uppercased()) {
-                            if let url = Bundle.main.url(forResource: "External", withExtension: ext) {
-                                model.open(url, as: .subtitle)
-                            }
-                        }
-                    }
-                }
-            }
             Divider()
             Button { model.selectSubtitle(-1) } label: {
                 if state.subtitleID < 0 { Label("关闭字幕", systemImage: "checkmark") }

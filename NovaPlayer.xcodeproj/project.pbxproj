@@ -4,6 +4,18 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		F9F9F9F9F9F9F9F9F9F9F960 /* TransferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransferTests.swift"; sourceTree = "<group>"; };
+		F9F9F9F9F9F9F9F9F9F9F961 /* Build TransferTests.swift */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F960; };
+		F9F9F9F9F9F9F9F9F9F9F950 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
+		F9F9F9F9F9F9F9F9F9F9F951 /* Build PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F950; };
+		F9F9F9F9F9F9F9F9F9F9F940 /* Transfer/Transfer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "Transfer/Transfer.html"; sourceTree = "<group>"; };
+		F9F9F9F9F9F9F9F9F9F9F941 /* Build Transfer/Transfer.html */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F940; };
+		F9F9F9F9F9F9F9F9F9F9F930 /* Transfer/TransferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Transfer/TransferView.swift"; sourceTree = "<group>"; };
+		F9F9F9F9F9F9F9F9F9F9F931 /* Build Transfer/TransferView.swift */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F930; };
+		F9F9F9F9F9F9F9F9F9F9F920 /* Transfer/WiFiReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Transfer/WiFiReceiver.swift"; sourceTree = "<group>"; };
+		F9F9F9F9F9F9F9F9F9F9F921 /* Build Transfer/WiFiReceiver.swift */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F920; };
+		F9F9F9F9F9F9F9F9F9F9F910 /* Transfer/IncomingFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Transfer/IncomingFile.swift"; sourceTree = "<group>"; };
+		F9F9F9F9F9F9F9F9F9F9F911 /* Build Transfer/IncomingFile.swift */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F910; };
 		EEEEEEEEEEEEEEEEEEEEEE00 /* NetworkMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NetworkMedia.swift"; sourceTree = "<group>"; };
 		EEEEEEEEEEEEEEEEEEEEEE01 /* Build NetworkMedia.swift */ = {isa = PBXBuildFile; fileRef = EEEEEEEEEEEEEEEEEEEEEE00; };
 		EEEEEEEEEEEEEEEEEEEEEE10 /* NetworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NetworkView.swift"; sourceTree = "<group>"; };
@@ -156,7 +168,7 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA15 /* NovaPlayer Group */ = {
 			isa = PBXGroup;
-			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB20 /* ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB10 /* LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB00 /* MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC00 /* Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC10 /* Playback/NovaBridge.h */, CCCCCCCCCCCCCCCCCCCCCC20 /* Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC30 /* FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC40 /* AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD00 /* Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD10 /* PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE00 /* NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE10 /* NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE20 /* AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE50 /* TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE60 /* TimeNavigator.swift */, EEEEEEEEEEEEEEEEEEEEEEF0 /* Assets.xcassets */, EEEEEEEEEEEEEEEEEEEEEEE0 /* Playback/RemoteControls.swift */, EEEEEEEEEEEEEEEEEEEEEED0 /* Playback/Preferences.swift */, EEEEEEEEEEEEEEEEEEEEEEC0 /* SettingsView.swift */, EEEEEEEEEEEEEEEEEEEEEEB0 /* Playback/MediaReport.swift */, EEEEEEEEEEEEEEEEEEEEEEA0 /* Playback/VideoMetadata.swift */, EEEEEEEEEEEEEEEEEEEEEE90 /* Playback/DeviceMetrics.swift */, EEEEEEEEEEEEEEEEEEEEEE80 /* Playback/MediaProbe.swift */, EEEEEEEEEEEEEEEEEEEEEE70 /* MediaInfoView.swift */, EEEEEEEEEEEEEEEEEEEEEE40 /* Subtitles.swift */, EEEEEEEEEEEEEEEEEEEEEE30 /* NetworkInfo.plist */, );
+			children = (AAAAAAAAAAAAAAAAAAAAAAA1 /* NovaPlayerApp.swift */, F9F9F9F9F9F9F9F9F9F9F950 /* PrivacyInfo.xcprivacy */, F9F9F9F9F9F9F9F9F9F9F940 /* Transfer/Transfer.html */, F9F9F9F9F9F9F9F9F9F9F930 /* Transfer/TransferView.swift */, F9F9F9F9F9F9F9F9F9F9F920 /* Transfer/WiFiReceiver.swift */, F9F9F9F9F9F9F9F9F9F9F910 /* Transfer/IncomingFile.swift */, AAAAAAAAAAAAAAAAAAAAAAA3 /* PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA5 /* Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA7 /* Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA9 /* Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB20 /* ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB10 /* LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB00 /* MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC00 /* Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC10 /* Playback/NovaBridge.h */, CCCCCCCCCCCCCCCCCCCCCC20 /* Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC30 /* FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC40 /* AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD00 /* Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD10 /* PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE00 /* NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE10 /* NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE20 /* AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE50 /* TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE60 /* TimeNavigator.swift */, EEEEEEEEEEEEEEEEEEEEEEF0 /* Assets.xcassets */, EEEEEEEEEEEEEEEEEEEEEEE0 /* Playback/RemoteControls.swift */, EEEEEEEEEEEEEEEEEEEEEED0 /* Playback/Preferences.swift */, EEEEEEEEEEEEEEEEEEEEEEC0 /* SettingsView.swift */, EEEEEEEEEEEEEEEEEEEEEEB0 /* Playback/MediaReport.swift */, EEEEEEEEEEEEEEEEEEEEEEA0 /* Playback/VideoMetadata.swift */, EEEEEEEEEEEEEEEEEEEEEE90 /* Playback/DeviceMetrics.swift */, EEEEEEEEEEEEEEEEEEEEEE80 /* Playback/MediaProbe.swift */, EEEEEEEEEEEEEEEEEEEEEE70 /* MediaInfoView.swift */, EEEEEEEEEEEEEEEEEEEEEE40 /* Subtitles.swift */, EEEEEEEEEEEEEEEEEEEEEE30 /* NetworkInfo.plist */, );
 			path = NovaPlayer;
 			sourceTree = "<group>";
 		};
@@ -168,7 +180,7 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA17 /* NovaPlayerTests Group */ = {
 			isa = PBXGroup;
-			children = (AAAAAAAAAAAAAAAAAAAAAA13 /* PlaybackTests.swift */, );
+			children = (AAAAAAAAAAAAAAAAAAAAAA13 /* PlaybackTests.swift */, F9F9F9F9F9F9F9F9F9F9F960 /* TransferTests.swift */, );
 			path = NovaPlayerTests;
 			sourceTree = "<group>";
 		};
@@ -241,7 +253,7 @@
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "将你选择的视频截图保存到相册。";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -262,7 +274,7 @@
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "将你选择的视频截图保存到相册。";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -282,7 +294,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA22 /* NovaPlayer Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB21 /* Build ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB11 /* Build LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB01 /* Build MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC01 /* Build Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC21 /* Build Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC31 /* Build FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC41 /* Build AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD01 /* Build Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD11 /* Build PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE01 /* Build NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE11 /* Build NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE21 /* Build AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE51 /* Build TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE61 /* Build TimeNavigator.swift */, EEEEEEEEEEEEEEEEEEEEEEE1 /* Build Playback/RemoteControls.swift */, EEEEEEEEEEEEEEEEEEEEEED1 /* Build Playback/Preferences.swift */, EEEEEEEEEEEEEEEEEEEEEEC1 /* Build SettingsView.swift */, EEEEEEEEEEEEEEEEEEEEEEB1 /* Build Playback/MediaReport.swift */, EEEEEEEEEEEEEEEEEEEEEEA1 /* Build Playback/VideoMetadata.swift */, EEEEEEEEEEEEEEEEEEEEEE91 /* Build Playback/DeviceMetrics.swift */, EEEEEEEEEEEEEEEEEEEEEE81 /* Build Playback/MediaProbe.swift */, EEEEEEEEEEEEEEEEEEEEEE71 /* Build MediaInfoView.swift */, EEEEEEEEEEEEEEEEEEEEEE41 /* Build Subtitles.swift */, );
+			files = (AAAAAAAAAAAAAAAAAAAAAAA2 /* Build NovaPlayerApp.swift */, F9F9F9F9F9F9F9F9F9F9F931 /* Build Transfer/TransferView.swift */, F9F9F9F9F9F9F9F9F9F9F921 /* Build Transfer/WiFiReceiver.swift */, F9F9F9F9F9F9F9F9F9F9F911 /* Build Transfer/IncomingFile.swift */, AAAAAAAAAAAAAAAAAAAAAAA4 /* Build PlayerView.swift */, AAAAAAAAAAAAAAAAAAAAAAA6 /* Build Playback/PlaybackEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAA8 /* Build Playback/VLCEngine.swift */, AAAAAAAAAAAAAAAAAAAAAAAA /* Build Playback/PlayerModel.swift */, BBBBBBBBBBBBBBBBBBBBBB21 /* Build ControlPanel.swift */, BBBBBBBBBBBBBBBBBBBBBB11 /* Build LibraryView.swift */, BBBBBBBBBBBBBBBBBBBBBB01 /* Build MediaLibrary.swift */, CCCCCCCCCCCCCCCCCCCCCC01 /* Build Playback/PlaybackSettings.swift */, CCCCCCCCCCCCCCCCCCCCCC21 /* Build Playback/NovaBridge.m */, CCCCCCCCCCCCCCCCCCCCCC31 /* Build FrameCapture.swift */, CCCCCCCCCCCCCCCCCCCCCC41 /* Build AdjustmentViews.swift */, DDDDDDDDDDDDDDDDDDDDDD01 /* Build Playback/Playlist.swift */, DDDDDDDDDDDDDDDDDDDDDD11 /* Build PlaylistView.swift */, EEEEEEEEEEEEEEEEEEEEEE01 /* Build NetworkMedia.swift */, EEEEEEEEEEEEEEEEEEEEEE11 /* Build NetworkView.swift */, EEEEEEEEEEEEEEEEEEEEEE21 /* Build AirPlayView.swift */, EEEEEEEEEEEEEEEEEEEEEE51 /* Build TranscriptView.swift */, EEEEEEEEEEEEEEEEEEEEEE61 /* Build TimeNavigator.swift */, EEEEEEEEEEEEEEEEEEEEEEE1 /* Build Playback/RemoteControls.swift */, EEEEEEEEEEEEEEEEEEEEEED1 /* Build Playback/Preferences.swift */, EEEEEEEEEEEEEEEEEEEEEEC1 /* Build SettingsView.swift */, EEEEEEEEEEEEEEEEEEEEEEB1 /* Build Playback/MediaReport.swift */, EEEEEEEEEEEEEEEEEEEEEEA1 /* Build Playback/VideoMetadata.swift */, EEEEEEEEEEEEEEEEEEEEEE91 /* Build Playback/DeviceMetrics.swift */, EEEEEEEEEEEEEEEEEEEEEE81 /* Build Playback/MediaProbe.swift */, EEEEEEEEEEEEEEEEEEEEEE71 /* Build MediaInfoView.swift */, EEEEEEEEEEEEEEEEEEEEEE41 /* Build Subtitles.swift */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AAAAAAAAAAAAAAAAAAAAAA23 /* NovaPlayer Frameworks */ = {
@@ -294,7 +306,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA24 /* NovaPlayer Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (AAAAAAAAAAAAAAAAAAAAAAAC /* Build Pattern.mp4 */, AAAAAAAAAAAAAAAAAAAAAAAE /* Build Tracks.mkv */, AAAAAAAAAAAAAAAAAAAAAA10 /* Build External.srt */, AAAAAAAAAAAAAAAAAAAAAA12 /* Build External.ass */, EEEEEEEEEEEEEEEEEEEEEEF1 /* Build Assets.xcassets */, );
+			files = (AAAAAAAAAAAAAAAAAAAAAAAC /* Build Pattern.mp4 */, F9F9F9F9F9F9F9F9F9F9F951 /* Build PrivacyInfo.xcprivacy */, F9F9F9F9F9F9F9F9F9F9F941 /* Build Transfer/Transfer.html */, AAAAAAAAAAAAAAAAAAAAAAAE /* Build Tracks.mkv */, AAAAAAAAAAAAAAAAAAAAAA10 /* Build External.srt */, AAAAAAAAAAAAAAAAAAAAAA12 /* Build External.ass */, EEEEEEEEEEEEEEEEEEEEEEF1 /* Build Assets.xcassets */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AAAAAAAAAAAAAAAAAAAAAA25 /* NovaPlayer */ = {
@@ -321,7 +333,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -336,7 +348,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -354,7 +366,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA29 /* NovaPlayerTests Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (AAAAAAAAAAAAAAAAAAAAAA14 /* Build PlaybackTests.swift */, );
+			files = (AAAAAAAAAAAAAAAAAAAAAA14 /* Build PlaybackTests.swift */, F9F9F9F9F9F9F9F9F9F9F961 /* Build TransferTests.swift */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AAAAAAAAAAAAAAAAAAAAAA2A /* NovaPlayerTests Frameworks */ = {
@@ -407,7 +419,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
@@ -421,7 +433,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.kazeokamali.NovaPlayerUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				CURRENT_PROJECT_VERSION = 1;
 				CODE_SIGN_STYLE = Automatic;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
