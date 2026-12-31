@@ -121,3 +121,34 @@ BOOL NovaDecodeFrame(NSURL *source, NSTimeInterval seconds, NSInteger width, NSI
     free(buffer.first);
     return success;
 }
+
+// Per-player VLCLibrary. Never store log lines, input URLs or decoder object pointers.
+@interface NovaDecoderMonitor () <VLCLogging>
+@property (nonatomic) VLCLogLevel level;
+@property (atomic, copy, nullable) NSString *video;
+@property (atomic, copy, nullable) NSString *audio;
+@end
+
+@implementation NovaDecoderMonitor
+- (void)observePlayer:(id)player {
+    self.level = kVLCLogLevelDebug;
+    ((VLCMediaPlayer *)player).libraryInstance.loggers = @[self];
+}
+- (void)handleMessage:(NSString *)message logLevel:(VLCLogLevel)level context:(VLCLogContext *)context {
+    if (![message hasPrefix:@"using "] && ![message hasPrefix:@"removing module "]) return;
+    static NSSet *modules;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        modules = [NSSet setWithArray:@[@"videotoolbox", @"avcodec", @"dav1d", @"aom", @"vpx",
+            @"opus", @"vorbis", @"flac", @"mpg123", @"araw", @"audiotoolbox", @"faad", @"theora"]];
+    });
+    NSArray<NSString *> *parts = [message componentsSeparatedByString:@"\""];
+    if (parts.count != 3 || ![modules containsObject:parts[1]]) return;
+    if ([parts[0] isEqualToString:@"using video decoder module "]) self.video = parts[1];
+    else if ([parts[0] isEqualToString:@"using audio decoder module "]) self.audio = parts[1];
+    else if ([parts[0] isEqualToString:@"removing module "]) {
+        if ([self.video isEqualToString:parts[1]]) self.video = nil;
+        if ([self.audio isEqualToString:parts[1]]) self.audio = nil;
+    }
+}
+@end

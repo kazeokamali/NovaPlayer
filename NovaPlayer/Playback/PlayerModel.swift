@@ -56,6 +56,82 @@ final class PlayerModel: ObservableObject {
     private var sleepTask: Task<Void, Never>?
     private var endedInSystem = false
     private var returnAfterNetwork: String?
+    @Published private(set) var sourceMetadata: VideoMetadata?
+    @Published private(set) var activeDecoder = DecoderOptions.Mode.auto
+    @Published private(set) var decoderNote: String?
+    private var metadataTask: Task<Void, Never>?
+    private var triedNative = false
+    private var retriedVLC = false
+    private var lastVLCPosition = 0.0
+    var decoderOptions: DecoderOptions { preferences.decoder ?? DecoderOptions() }
+
+    func decoderStatus(_ probe: MediaProbe) -> String {
+        switch probe.videoDecoder {
+        case "videotoolbox": return activeDecoder == .preferHardware ? "硬件解码" : "VideoToolbox · 加速状态未知"
+        case "dav1d", "aom", "vpx", "theora": return "软件解码"
+        case "avcodec" where activeDecoder == .software: return "软件解码"
+        default: return "软硬解未确认"
+        }
+    }
+
+    func setDecoder(_ options: DecoderOptions, apply: Bool) {
+        var copy = preferences
+        copy.decoder = options
+        setPreferences(copy)
+        guard apply, let video, systemSession == nil else { return }
+        let position = pendingSeek ?? state.elapsed
+        let paused = state.phase == .paused
+        resetDecoder()
+        if options.prefersNative(url: video.url, hdr: sourceMetadata?.isHDR == true) {
+            nativePlayback(at: position, playing: !paused)
+        } else {
+            restart(at: position)
+            pauseAfterSeek = paused
+        }
+    }
+
+    private func resetDecoder() {
+        triedNative = false
+        retriedVLC = false
+        lastVLCPosition = 0
+        decoderNote = decoderOptions.backend == .apple && !supportsSystemPlayback ? "此封装使用 VLC" : nil
+        activeDecoder = decoderOptions.mode
+    }
+
+    private func nativePlayback(at seconds: Double, playing: Bool) {
+        guard let video, systemSession == nil else { return }
+        triedNative = true
+        checkpoint()
+        pendingSeek = nil
+        pendingSegment = nil
+        setLoop(false)
+        systemSession = SystemPlaybackSession(file: video, position: seconds, playing: playing,
+            mode: .native, rate: rate, processing: isNetwork ? PictureProcessing() : decoderOptions.processing)
+        engine.close()
+        state.phase = .paused
+        presentingSystemPlayer = true
+    }
+
+    private func recoverDecoder() -> Bool {
+        guard decoderOptions.fallback, foreground, !listeningInBackground else { return false }
+        let position = pendingSeek ?? lastVLCPosition
+        let paused = pauseAfterSeek || state.phase == .paused
+        if !retriedVLC && activeDecoder != .software {
+            retriedVLC = true
+            activeDecoder = .software
+            decoderNote = "播放失败，已改用软件解码"
+            restart(at: position)
+            pauseAfterSeek = paused
+            return true
+        }
+        if !triedNative && decoderOptions.backend == .auto && decoderOptions.mode != .software && supportsSystemPlayback {
+            decoderNote = "VLC 播放失败，尝试系统播放"
+            nativePlayback(at: position, playing: !paused)
+            return true
+        }
+        return false
+    }
+
     var isNetwork: Bool { video?.url.isFileURL == false }
     var supportsSystemPlayback: Bool { video.map { NetworkMedia.supportsSystemPlayback($0.url) } ?? false }
     @Published var settings = PlaybackSettings() {
@@ -212,6 +288,11 @@ final class PlayerModel: ObservableObject {
         guard let elapsed = session.elapsed else { return }
         let ended = session.ended
         if ended && sleepPlan == .endOfItem { setSleepPlan(nil) }
+        if session.mode == .native, let duration = session.player.currentItem?.duration.seconds, duration.isFinite, duration > 0 {
+            state.duration = duration
+            state.canSeek = true
+            seekableDuration = duration
+        }
         let changed = (state.phase == .ended) != ended
         guard force || changed || (Date().timeIntervalSince(lastSave) >= 5 && state.elapsed != elapsed) else { return }
         state.elapsed = ended && state.duration > 0 ? state.duration : elapsed
@@ -231,7 +312,8 @@ final class PlayerModel: ObservableObject {
             endedInSystem = true
             return
         }
-        let target = state.canSeek ? min(elapsed, max(0, state.duration - 0.25)) : 0
+        if session.mode == .native && session.failure != nil { decoderNote = "系统播放失败，已返回 VLC" }
+        let target = state.canSeek ? min(elapsed, max(0, state.duration - 0.25)) : (session.mode == .native ? elapsed : 0)
         restart(at: target)
         pauseAfterSeek = !foreground || !continuePlaying
     }
@@ -920,7 +1002,27 @@ final class PlayerModel: ObservableObject {
             try session.setActive(true)
         } catch { message = "音频会话启动失败，可能无法输出声音。" }
         state.phase = .loading
-        engine.open(request.file.url, margin: settings.text.position.margin)
+        resetDecoder()
+        let url = request.file.url
+        if decoderOptions.prefersNative(url: url, hdr: false) && mark == nil {
+            nativePlayback(at: pendingSeek ?? 0, playing: true)
+        } else {
+            engine.configureDecoder(activeDecoder)
+            engine.open(url, margin: settings.text.position.margin)
+        }
+        if url.isFileURL {
+            metadataTask = Task { [weak self, file = request.file] in
+                let metadata = await VideoMetadata.read(file.url)
+                guard !Task.isCancelled, let self, self.video === file else { return }
+                self.sourceMetadata = metadata
+                if metadata?.isHDR == true, self.foreground, !self.triedNative, !self.retriedVLC,
+                   self.systemSession == nil, self.state.phase == .loading || self.state.phase == .playing,
+                   self.decoderOptions.prefersNative(url: url, hdr: true), mark == nil,
+                   self.activeSubtitle == nil, !self.loadingSubtitle, !self.loop.enabled, !self.isScrubbing {
+                    self.nativePlayback(at: self.timelinePosition, playing: true)
+                }
+            }
+        }
         if request.file.url.isFileURL {
             Cover.generate(for: request.movie.id, file: request.file)
             discoverSubtitles(request)
@@ -982,6 +1084,7 @@ final class PlayerModel: ObservableObject {
         restoreRate = rate != 1
         restoring = true
         state = PlaybackState(phase: .loading)
+        engine.configureDecoder(activeDecoder)
         engine.open(video.url, margin: settings.text.position.margin)
     }
 
@@ -1056,6 +1159,8 @@ final class PlayerModel: ObservableObject {
             return
         }
         var next = engine.snapshot()
+        if next.phase == .failed && allowAdvance && recoverDecoder() { return }
+        if next.phase == .playing || next.phase == .paused { lastVLCPosition = next.elapsed }
         if next.canSeek && next.duration > 0 { seekableDuration = next.duration }
         if next.videoSize != .zero { lastVideoSize = next.videoSize }
         if next.phase == .ended {
@@ -1380,6 +1485,9 @@ final class PlayerModel: ObservableObject {
         } else { refresh(allowAdvance: false) }
         checkpoint()
         engine.close()
+        metadataTask?.cancel()
+        metadataTask = nil
+        sourceMetadata = nil
         video = nil
         videoRestartPending = false
         listeningInBackground = false

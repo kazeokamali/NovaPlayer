@@ -20,6 +20,7 @@ struct LocalMediaDetails: Sendable {
 struct MediaReport {
     var probe = MediaProbe()
     var device: DeviceMetrics?
+    var displayedFPS: String?
 
     var video: MediaProbe.Track? {
         let candidates = probe.tracks.filter { $0.kind == .video }

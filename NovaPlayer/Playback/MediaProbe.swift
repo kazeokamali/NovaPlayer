@@ -42,6 +42,8 @@ struct MediaProbe: Equatable {
 
     var tracks: [Track] = []
     var stats: Stats?
+    var videoDecoder: String?
+    var audioDecoder: String?
 
     @MainActor
     static func read(from player: VLCMediaPlayer) -> MediaProbe {

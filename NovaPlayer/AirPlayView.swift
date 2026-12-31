@@ -2,7 +2,7 @@ import SwiftUI
 import AVKit
 
 enum SystemPlaybackMode {
-    case airPlay, multitasking
+    case airPlay, multitasking, native
 }
 
 @MainActor
@@ -12,6 +12,7 @@ final class SystemPlaybackSession: NSObject, ObservableObject, Identifiable, AVP
     let file: OpenFile
     let origin: Double
     let mode: SystemPlaybackMode
+    let processing: PictureProcessing
     private(set) var playWhenReady: Bool
     @Published private(set) var ready = false
     @Published private(set) var external = false
@@ -25,7 +26,9 @@ final class SystemPlaybackSession: NSObject, ObservableObject, Identifiable, AVP
     private var endObserver: NSObjectProtocol?
     private var reachedEnd = false
 
-    init(file: OpenFile, position: Double, playing: Bool, mode: SystemPlaybackMode, rate: Float) {
+    init(file: OpenFile, position: Double, playing: Bool, mode: SystemPlaybackMode, rate: Float,
+         processing: PictureProcessing = PictureProcessing()) {
+        self.processing = processing
         self.file = file
         origin = position
         playWhenReady = playing
@@ -54,6 +57,11 @@ final class SystemPlaybackSession: NSObject, ObservableObject, Identifiable, AVP
     func prepare() async {
         guard !stopped, player.currentItem == nil else { return }
         let item = AVPlayerItem(url: file.url)
+        if mode == .native && processing.enabled && file.url.isFileURL {
+            do { item.videoComposition = try await processing.composition(asset: item.asset) }
+            catch { failure = "无法应用画质处理，请尝试原画。"; return }
+            guard !stopped, !Task.isCancelled else { return }
+        }
         player.replaceCurrentItem(with: item)
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
             object: item, queue: .main) { [weak self] _ in
@@ -191,7 +199,8 @@ struct SystemPlaybackView: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Label(multitasking ? "画中画与后台" : "AirPlay", systemImage: multitasking ? "pip" : "airplayvideo")
+                Label(session.mode == .native ? "Apple 原生播放" : (multitasking ? "画中画与后台" : "AirPlay"),
+                      systemImage: session.mode == .native ? "play.rectangle" : (multitasking ? "pip" : "airplayvideo"))
                     .font(.headline)
                 Spacer()
                 Button("返回播放器") { dismiss() }.frame(minHeight: 44).disabled(session.floating)
@@ -202,7 +211,18 @@ struct SystemPlaybackView: View {
                 NativePlayer(session: session)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
                     .clipShape(.rect(cornerRadius: 14))
-                if multitasking {
+                if session.mode == .native {
+                    HStack {
+                        Text(MediaReport.join([model.sourceMetadata?.dynamicRange,
+                            session.processing.sdr ? "映射至 SDR" : nil,
+                            session.processing.sharpen ? "锐化" : nil,
+                            session.processing.denoise ? "降噪" : nil,
+                            session.processing.upscale ? "智能缩放" : nil,
+                            "AVPlayer"]) ?? "AVPlayer").font(.caption)
+                        Spacer()
+                        SleepMenu(model: model, compact: true)
+                    }
+                } else if multitasking {
                     HStack(spacing: 14) {
                         Toggle("后台音频", isOn: $session.backgroundAudio).fixedSize()
                         Spacer(minLength: 0)
@@ -233,6 +253,9 @@ struct SystemPlaybackView: View {
         .padding(.vertical, verticalSizeClass == .compact ? 0 : 12)
         .interactiveDismissDisabled(session.floating)
         .task { await session.monitor() }
+        .onChange(of: session.failure) { _, failure in
+            if failure != nil && session.mode == .native && model.decoderOptions.fallback { dismiss() }
+        }
     }
 
     private var instructions: String {

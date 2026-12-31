@@ -23,6 +23,8 @@ enum TrackPreference: String, Codable, CaseIterable {
 }
 
 struct PlayerPreferences: Codable, Equatable {
+    var decoder: DecoderOptions?
+    var subtitleEncoding: SubtitleEncoding?
     var backgroundAudio = false
     var controlTimeout = 4
     var audioLanguage = TrackPreference.automatic

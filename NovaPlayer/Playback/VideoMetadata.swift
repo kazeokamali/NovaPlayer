@@ -2,7 +2,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-/// Optional file metadata. VLC remains the sole playback and decoding engine.
+/// Source metadata only. Never infer display output from the file.
 struct VideoMetadata: Equatable, Sendable {
     var estimatedDataRate: Double? // Video track only, in bits per second.
     var fourCC: String?
@@ -12,10 +12,44 @@ struct VideoMetadata: Equatable, Sendable {
     var bitDepth: Int?
     var chromaSubsampling: String?
 
+    var dolbyVision = false
+    var hasMasteringData = false
+    var hdr10Plus = false
+    var dynamicRange: String? {
+        if dolbyVision { return "Dolby Vision" }
+        if hdr10Plus { return "HDR10+ · 动态元数据" }
+        guard let transfer = transferFunction?.uppercased() else { return nil }
+        if transfer.contains("2084") || transfer.contains("PQ") {
+            return hasMasteringData && bitDepth == 10 && colorPrimaries?.contains("2020") == true
+                ? "HDR10 · PQ" : "HDR · PQ"
+        }
+        if transfer.contains("HLG") { return "HDR · HLG" }
+        return transfer.contains("709") || transfer.contains("SRGB") ? "SDR" : nil
+    }
+    var isHDR: Bool { dynamicRange.map { $0 != "SDR" } ?? false }
+
+    static func prefix(_ url: URL) -> Data {
+        guard url.isFileURL, let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 8 * 1024 * 1024)) ?? Data()
+    }
+
+    mutating func inspectHDR10Plus(_ data: Data) {
+        // HDR10+ ITU-T T.35 country/provider/application identifier in an HEVC SEI.
+        guard fourCC == "hvc1" || fourCC == "hev1" || fourCC == "hevc" else { return }
+        hdr10Plus = data.range(of: Data([0xb5, 0, 0x3c, 0, 1, 4, 1])) != nil
+    }
+
     static func read(_ url: URL) async -> VideoMetadata? {
         guard !Task.isCancelled, url.isFileURL,
-              (url.host ?? "").isEmpty || url.host?.lowercased() == "localhost",
-              ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) else { return nil }
+              (url.host ?? "").isEmpty || url.host?.lowercased() == "localhost" else { return nil }
+        if ["mkv", "webm"].contains(url.pathExtension.lowercased()) {
+            let data = prefix(url)
+            var result = MatroskaInfo(data).metadata()
+            result?.inspectHDR10Plus(data)
+            return result
+        }
+        guard ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) else { return nil }
 
         // A local reference movie could otherwise cause a second network request.
         let asset = AVURLAsset(url: url, options: [
@@ -34,6 +68,7 @@ struct VideoMetadata: Equatable, Sendable {
            formats.count == 1, let format = formats.first {
             result.readFormat(format)
         }
+        if result.isHDR { result.inspectHDR10Plus(prefix(url)) }
         return Task.isCancelled || result == VideoMetadata() ? nil : result
     }
 
@@ -59,6 +94,12 @@ struct VideoMetadata: Equatable, Sendable {
         if bytes.allSatisfy({ (32...126).contains($0) }), bytes.contains(where: { $0 != 32 }) {
             fourCC = String(bytes: bytes, encoding: .ascii)
         }
+        let atoms = CMFormatDescriptionGetExtension(format, extensionKey:
+            kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
+        dolbyVision = ["dvh1", "dvhe", "dva1", "dvav"].contains(fourCC ?? "") ||
+            atoms?["dvcC"] != nil || atoms?["dvvC"] != nil
+        hasMasteringData = CMFormatDescriptionGetExtension(format, extensionKey:
+            kCMFormatDescriptionExtension_MasteringDisplayColorVolume) != nil || atoms?["mdcv"] != nil
         switch subtype {
         case kCMVideoCodecType_422YpCbCr8:
             bitDepth = bitDepth ?? 8
@@ -67,11 +108,7 @@ struct VideoMetadata: Equatable, Sendable {
              kCMVideoCodecType_AppleProRes422LT, kCMVideoCodecType_AppleProRes422Proxy:
             chromaSubsampling = "4:2:2"
         default:
-            guard fourCC == "hvc1" || fourCC == "hev1",
-                  let atoms = CMFormatDescriptionGetExtension(
-                      format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms
-                  ) as? [String: Any],
-                  let data = atoms["hvcC"] as? Data, let hevc = Self.hevcFormat(data) else { return }
+            guard let data = atoms?["hvcC"] as? Data, let hevc = Self.hevcFormat(data) else { return }
             bitDepth = bitDepth ?? hevc.bitDepth
             chromaSubsampling = hevc.chromaSubsampling
         }

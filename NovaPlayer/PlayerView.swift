@@ -153,8 +153,12 @@ struct PlayerView: View {
         }
         .task(id: inspectionKey) {
             guard let key = inspectionKey else { report = MediaReport(); return }
+            var meter = FrameRateMeter()
             while !Task.isCancelled && model.currentKey == key {
-                report = MediaReport(probe: model.engine.mediaProbe(), device: DeviceMetrics.read())
+                let probe = model.engine.mediaProbe()
+                let fps = meter.sample(state.phase == .playing ? probe.stats?.displayedPictures : nil,
+                                       at: ProcessInfo.processInfo.systemUptime)
+                report = MediaReport(probe: probe, device: DeviceMetrics.read(), displayedFPS: fps)
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }

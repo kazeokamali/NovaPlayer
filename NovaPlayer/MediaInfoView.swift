@@ -58,7 +58,18 @@ struct MediaInfoView: View {
             field("播放速度", String(format: "%g×", model.rate))
             field("轨道与章节", "\(state.audio.count) 音轨 · \(state.subtitles.count) 字幕 · \(state.chapters.count) 章节")
         }
+        block("解码与输出", "cpu") {
+            field("播放内核", "VLC")
+            field("当前策略", model.activeDecoder.rawValue)
+            field("视频解码模块", report.probe.videoDecoder ?? "未报告")
+            field("解码方式", model.decoderStatus(report.probe))
+            field("设备硬解能力", DecoderOptions.capability(video?.fourCC ?? local?.video?.fourCC))
+            field("音频解码模块", report.probe.audioDecoder ?? "未报告")
+            field("显示帧率（采样）", report.displayedFPS)
+            field("切换记录", model.decoderNote)
+        }
         block("视频", "film") {
+            field("片源动态范围", local?.video?.dynamicRange ?? "未标记")
             field("编码", video?.codecLabel ?? local?.video?.fourCC ?? "未提供")
             field("文件编码标记", local?.video?.fourCC)
             field("分辨率", video?.dimensions ?? state.videoDimensions)
@@ -140,7 +151,8 @@ struct MediaInfoView: View {
         if let s = report.probe.stats {
             block("视频帧", "film.stack") {
                 field("已解码", "\(s.decodedVideo)")
-                field("已显示", "\(s.displayedPictures)")
+                field("显示帧率（采样）", report.displayedFPS)
+            field("已显示", "\(s.displayedPictures)")
                 field("丢帧", "\(s.lostPictures)")
                 let total = s.displayedPictures + s.lostPictures
                 if total > 0 {
@@ -234,6 +246,8 @@ struct MediaOverlay: View {
             line("进度", MediaReport.join([MediaReport.progress(position: model.timelinePosition,
                                                               duration: model.timelineDuration),
                                          String(format: "%g×", model.rate)]))
+            line("解码", MediaReport.join([report.probe.videoDecoder, model.decoderStatus(report.probe),
+                                           model.sourceMetadata?.dynamicRange, report.displayedFPS]))
             line("视频", MediaReport.join([video?.shortCodec, video?.dimensions ?? state.videoDimensions,
                                          video?.frameRate, video?.rateLabel]))
             if let stats = report.probe.stats {
@@ -243,6 +257,7 @@ struct MediaOverlay: View {
             if !compact {
                 line("音频", MediaReport.join([audio?.shortCodec, audio?.audioFormat, audio?.rateLabel])
                      ?? state.audioLabel)
+                line("输出", MediaReport.join([report.probe.audioDecoder, report.device?.audioRoute, report.device?.outputFormat]))
                 if state.subtitleID >= 0 {
                     line("字幕", "\(state.delayMS) ms · \(model.activeSubtitle?.name ?? state.subtitleLabel)")
                 }

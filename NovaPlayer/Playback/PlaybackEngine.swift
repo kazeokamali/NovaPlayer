@@ -53,6 +53,7 @@ struct PlaybackState: Equatable {
 @MainActor
 protocol PlaybackEngine: AnyObject {
     var surface: UIView { get }
+    func configureDecoder(_ mode: DecoderOptions.Mode)
     func open(_ url: URL, margin: Int)
     func close()
     func snapshot() -> PlaybackState
@@ -78,6 +79,7 @@ protocol PlaybackEngine: AnyObject {
 }
 
 extension PlaybackEngine {
+    func configureDecoder(_ mode: DecoderOptions.Mode) {}
     func mediaProbe() -> MediaProbe { MediaProbe() }
     func open(_ url: URL) { open(url, margin: 0) }
 }

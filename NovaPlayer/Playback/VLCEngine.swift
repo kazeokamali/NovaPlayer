@@ -5,6 +5,9 @@ import UIKit
 final class VLCEngine: PlaybackEngine {
     let surface = UIView()
     private var player: VLCMediaPlayer?
+    private var decoderMode = DecoderOptions.Mode.auto
+    private var monitor = NovaDecoderMonitor()
+    func configureDecoder(_ mode: DecoderOptions.Mode) { decoderMode = mode }
     private var openedAt = Date()
     private var suspendedVideoID: Int32?
     private var started = false
@@ -14,7 +17,10 @@ final class VLCEngine: PlaybackEngine {
 
     func open(_ url: URL, margin: Int) {
         close()
-        let next = margin == 0 ? VLCMediaPlayer() : VLCMediaPlayer(options: ["--sub-margin=\(margin)"])
+        // A private library keeps preview decoders and other sessions out of this monitor.
+        let next = VLCMediaPlayer(options: ["--sub-margin=\(margin)"] + decoderMode.options)
+        monitor = NovaDecoderMonitor()
+        monitor.observePlayer(next)
         next.drawable = surface
         let media = VLCMedia(url: url)
         // Let the app match only authorized siblings and restore explicit choices once.
@@ -39,7 +45,10 @@ final class VLCEngine: PlaybackEngine {
 
     func mediaProbe() -> MediaProbe {
         guard let player else { return MediaProbe() }
-        return MediaProbe.read(from: player)
+        var result = MediaProbe.read(from: player)
+        result.videoDecoder = monitor.video
+        result.audioDecoder = monitor.audio
+        return result
     }
 
     func snapshot() -> PlaybackState {

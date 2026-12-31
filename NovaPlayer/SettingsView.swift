@@ -17,6 +17,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink {
+                        DecoderView(model: model, apply: false)
+                    } label: { Label("解码与画质", systemImage: "cpu") }
+                    .accessibilityIdentifier("settings.decoder")
+                }
                 Section("播放") {
                     Picker("再次打开视频", selection: Binding(get: { model.library.mode }, set: model.setMode)) {
                         ForEach(ResumeMode.allCases, id: \.self) { Text($0.rawValue) }

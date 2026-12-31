@@ -34,6 +34,7 @@ struct ControlPanel: View {
     @State private var localDetails: LocalMediaDetails?
     @State private var pinned = false
     @State private var stored = false
+    @State private var decoding = false
 
     private var tabs: [PanelPage] { [.sound, .video, .subtitle, .playback] }
     private var state: PlaybackState { model.state }
@@ -91,6 +92,12 @@ struct ControlPanel: View {
             guard page == .info, localDetails == nil else { return }
             let details = await model.localMediaDetails()
             if !Task.isCancelled { localDetails = details }
+        }
+        .sheet(isPresented: $decoding) {
+            NavigationStack {
+                DecoderView(model: model, apply: true)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { decoding = false } } }
+            }
         }
         .onChange(of: model.settings) { _, _ in stored = false }
     }
@@ -242,6 +249,9 @@ struct ControlPanel: View {
 
     private var video: some View {
         VStack(spacing: 10) {
+            Button { decoding = true } label: {
+                Label("解码与画质", systemImage: "cpu").frame(maxWidth: .infinity, minHeight: 36)
+            }.buttonStyle(.bordered).accessibilityIdentifier("player.decoder")
             FramingView(framing: $model.settings.framing)
             Divider()
             slider("画面亮度", \.brightness)
