@@ -634,6 +634,39 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(model.activeDecoder, .auto)
     }
 
+    @MainActor
+    func testNativeSelectionHandsBackToVLCAndPersists() async throws {
+        let store = try temporaryDirectory().appendingPathComponent("library.json")
+        let model = PlayerModel(engine: TestEngine(), storage: store)
+        defer { model.close() }
+        let options = DecoderOptions(backend: .apple)
+        model.setDecoder(options, apply: false)
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4")), as: .video)
+        let session = try XCTUnwrap(model.systemSession)
+        XCTAssertEqual(session.mode, .native)
+        session.pause()
+        await session.prepare()
+        XCTAssertTrue(session.ready)
+        model.finishSystemPlayback()
+        XCTAssertNil(model.systemSession)
+        XCTAssertEqual(model.state.phase, .loading)
+        XCTAssertEqual(try MediaLibrary.load(from: store).preferences?.decoder, options)
+    }
+
+    @MainActor
+    func testSecondarySubtitleClearedBetweenFilms() async throws {
+        let model = PlayerModel(engine: TestEngine(), storage: try temporaryDirectory().appendingPathComponent("library"))
+        defer { model.close() }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4")), as: .video)
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "External", withExtension: "ass")), as: .secondary)
+        for _ in 0..<80 where model.secondCaption == nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertFalse(try XCTUnwrap(model.secondCaption).cues.isEmpty)
+        model.secondDelay = 500
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")), as: .video)
+        XCTAssertNil(model.secondCaption)
+        XCTAssertEqual(model.secondDelay, 0)
+    }
+
     func testChineseSubtitlesAndSecondaryTiming() throws {
         let url = try temporaryDirectory().appendingPathComponent("字幕.srt")
         let prefix = Data("1\n00:00:01,000 --> 00:00:02,000\n".utf8)

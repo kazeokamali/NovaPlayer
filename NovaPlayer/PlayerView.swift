@@ -213,7 +213,8 @@ struct PlayerView: View {
             guard active else { return }
             while !Task.isCancelled {
                 model.refresh()
-                try? await Task.sleep(for: .milliseconds(model.loop.enabled ? 80 : 250))
+                let precise = model.loop.enabled || model.secondCaption != nil || model.bitmap != nil
+                try? await Task.sleep(for: .milliseconds(precise ? 80 : 250))
             }
         }
         .onChange(of: scenePhase) { _, phase in

@@ -2,6 +2,28 @@ import XCTest
 
 final class PlayerInteractionTests: XCTestCase {
     @MainActor
+    func testDecoderPanelCanReloadPausedFilm() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-NovaPlaybackUITest")
+        app.launch()
+        let toggle = app.buttons["player.toggle"]
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '正在播放'"), object: toggle)], timeout: 8)
+        toggle.tap()
+        app.buttons["player.menu"].tap()
+        let decoder = app.buttons["menu.decoder"]
+        XCTAssertTrue(decoder.waitForExistence(timeout: 5))
+        decoder.tap()
+        let save = app.buttons["decoder.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND value == '已暂停'"), object: toggle)
+        wait(for: [paused], timeout: 10)
+        XCTAssertFalse(save.exists)
+        app.buttons["player.close"].tap()
+    }
+
+    @MainActor
     func testUSBTransferOpensLocalVideos() {
         continueAfterFailure = false
         let app = XCUIApplication()

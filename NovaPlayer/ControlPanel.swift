@@ -35,6 +35,7 @@ struct ControlPanel: View {
     @State private var pinned = false
     @State private var stored = false
     @State private var decoding = false
+    @State private var decoderChange: DecoderOptions?
 
     private var tabs: [PanelPage] { [.sound, .video, .subtitle, .playback] }
     private var state: PlaybackState { model.state }
@@ -89,13 +90,19 @@ struct ControlPanel: View {
             }
         }.foregroundStyle(.white)
         .task(id: page == .info ? model.currentKey : nil) {
-            guard page == .info, localDetails == nil else { return }
+            guard page == .info else { return }
+            localDetails = nil
             let details = await model.localMediaDetails()
             if !Task.isCancelled { localDetails = details }
         }
-        .sheet(isPresented: $decoding) {
+        .sheet(isPresented: $decoding, onDismiss: {
+            guard let options = decoderChange else { return }
+            decoderChange = nil
+            page = nil
+            model.setDecoder(options, apply: true)
+        }) {
             NavigationStack {
-                DecoderView(model: model, apply: true)
+                DecoderView(model: model, apply: true) { decoderChange = $0 }
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { decoding = false } } }
             }
         }
@@ -139,6 +146,8 @@ struct ControlPanel: View {
     private var mainMenu: some View {
         VStack(spacing: 4) {
             row("媒体信息", PanelPage.info.icon, showInfoOverlay ? "实时显示中" : "轨道与实时统计") { page = .info }
+            row("解码与画质", "cpu", model.activeDecoder.rawValue) { decoding = true }
+                .accessibilityIdentifier("menu.decoder").disabled(model.capturing || state.phase == .loading)
             row("投屏", "airplayvideo", model.supportsSystemPlayback ? "AirPlay" : "屏幕镜像指南") {
                 page = nil
                 model.beginSystemPlayback(.airPlay)

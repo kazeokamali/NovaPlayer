@@ -4,11 +4,13 @@ import SwiftUI
 struct DecoderView: View {
     @ObservedObject var model: PlayerModel
     let apply: Bool
+    let save: ((DecoderOptions) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var options: DecoderOptions
     @State private var hdr = AVPlayer.eligibleForHDRPlayback
 
-    init(model: PlayerModel, apply: Bool) {
+    init(model: PlayerModel, apply: Bool, save: ((DecoderOptions) -> Void)? = nil) {
+        self.save = save
         self.model = model
         self.apply = apply
         _options = State(initialValue: model.decoderOptions)
@@ -16,6 +18,17 @@ struct DecoderView: View {
 
     var body: some View {
         Form {
+            if apply {
+                Section {
+                    LabeledContent("片源", value: model.sourceMetadata?.dynamicRange ?? model.title)
+                    if !model.supportsSystemPlayback {
+                        Text("本片使用 VLC，原生画质选项只对之后打开的兼容影片生效。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("保存为播放偏好并重载本片，直播将重新连接。")
+                }
+            }
             Section {
                 Picker("播放内核", selection: $options.backend) {
                     ForEach(DecoderOptions.Backend.allCases, id: \.self) { Text($0.rawValue) }
@@ -58,7 +71,8 @@ struct DecoderView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(apply ? "应用并重载" : "保存") {
-                    model.setDecoder(options, apply: apply)
+                    if let save { save(options) }
+                    else { model.setDecoder(options, apply: false) }
                     dismiss()
                 }.accessibilityIdentifier("decoder.save")
             }

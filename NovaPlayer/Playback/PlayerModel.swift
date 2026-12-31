@@ -216,6 +216,11 @@ final class PlayerModel: ObservableObject {
         guard let video, video.url.isFileURL else { return nil }
         // Retain the selected file and its security scope until both reads finish.
         defer { withExtendedLifetime(video) {} }
+        if let sourceMetadata {
+            let size = await Task.detached { try? video.url.resourceValues(forKeys: [.fileSizeKey]).fileSize }.value
+            guard self.video === video, !Task.isCancelled else { return nil }
+            return LocalMediaDetails(byteCount: size.map { Int64($0) }, video: sourceMetadata)
+        }
         let details = await LocalMediaDetails.read(video.url)
         return self.video === video && !Task.isCancelled ? details : nil
     }
@@ -1031,7 +1036,9 @@ final class PlayerModel: ObservableObject {
                 if metadata?.isHDR == true, self.foreground, !self.triedNative, !self.retriedVLC,
                    self.systemSession == nil, self.state.phase == .loading || self.state.phase == .playing,
                    self.decoderOptions.prefersNative(url: url, hdr: true), mark == nil,
-                   self.activeSubtitle == nil, !self.loadingSubtitle, !self.loop.enabled, !self.isScrubbing {
+                   self.activeSubtitle == nil, self.secondCaption == nil, self.bitmap == nil, self.externalAudio.isEmpty,
+                   !self.loadingSubtitle, !self.loop.enabled, !self.isScrubbing, !self.capturing, self.pending == nil,
+                   self.current?.externalSubtitle == nil, !self.presentingNetwork, !self.showingNavigator {
                     self.nativePlayback(at: self.timelinePosition, playing: true)
                 }
             }
@@ -1058,6 +1065,7 @@ final class PlayerModel: ObservableObject {
 
     func saveDefaults() {
         library.defaults = settings.defaultsForOtherVideos
+        library.defaults?.text.customFamily = nil
         save()
     }
 
@@ -1087,7 +1095,7 @@ final class PlayerModel: ObservableObject {
         languageAttempts = 0
         nextLanguageCheck = .distantPast
         languageAudio = reloadAudio == nil && restoreAudio == nil && preferences.audioLanguage != .automatic
-        languageSubtitle = current?.subtitleID == nil && current?.externalSubtitle == nil &&
+        languageSubtitle = bitmap == nil && current?.subtitleID == nil && current?.externalSubtitle == nil &&
             preferences.subtitleLanguage != .automatic
         queuedSubtitle = converting ?? pendingSubtitle?.source ?? queuedSubtitle ?? activeSubtitle
         captionTask?.cancel()
@@ -1095,7 +1103,7 @@ final class PlayerModel: ObservableObject {
         pendingSubtitle = nil
         loadingSubtitle = false
         externalTracks = [:]
-        restoreSubtitle = queuedSubtitle == nil ? current?.subtitleID : nil
+        restoreSubtitle = bitmap != nil ? -1 : (queuedSubtitle == nil ? current?.subtitleID : nil)
         restoreRate = rate != 1
         restoring = true
         state = PlaybackState(phase: .loading)
@@ -1174,6 +1182,12 @@ final class PlayerModel: ObservableObject {
             return
         }
         var next = engine.snapshot()
+        // Some files keep playing audio after video decoder initialization fails.
+        // Only retry once, on local inputs known to have a video track.
+        if allowAdvance && next.phase == .playing && !isNetwork && next.videoSize == .zero &&
+            lastVideoSize == .zero && next.elapsed > 5 && !retriedVLC && decoderOptions.fallback &&
+            activeDecoder != .software && !listeningInBackground && pendingSeek == nil &&
+            engine.mediaProbe().tracks.contains(where: { $0.kind == .video }) && recoverDecoder() { return }
         if next.phase == .failed && allowAdvance && recoverDecoder() { return }
         if next.phase == .playing || next.phase == .paused { lastVLCPosition = next.elapsed }
         if next.canSeek && next.duration > 0 { seekableDuration = next.duration }
@@ -1213,7 +1227,10 @@ final class PlayerModel: ObservableObject {
             applyLanguagePreferences(next)
             if let id = restoreAudio, next.audio.contains(where: { $0.id == id }) { selectAudio(id) }
             if let id = restoreSubtitle, !next.subtitles.isEmpty,
-               id == -1 || next.subtitles.contains(where: { $0.id == id }) { selectSubtitle(id) }
+               id == -1 || next.subtitles.contains(where: { $0.id == id }) {
+                if bitmap != nil { restoreSubtitle = nil; engine.selectSubtitle(-1) }
+                else { selectSubtitle(id) }
+            }
             if let target = pendingSeek {
                 if next.canSeek && target < next.duration {
                     if seekRequestedAt == nil {
@@ -1485,7 +1502,7 @@ final class PlayerModel: ObservableObject {
     private func loadFont(_ file: OpenFile?) {
         guard let video else { return }
         if let file, !ImportKind.font.accepts(file.url) { message = "请选择 TTF 或 OTF 字体。"; return }
-        guard file != nil || video.url.pathExtension.lowercased() == "mkv" else {
+        guard file != nil || (video.url.isFileURL && video.url.pathExtension.lowercased() == "mkv") else {
             message = "仅支持从本地 MKV 读取字体附件。"
             return
         }
