@@ -101,7 +101,13 @@ struct MediaInfoView: View {
             }
         }
         block("字幕", "captions.bubble") {
-            field("当前字幕", model.activeSubtitle?.name ?? state.subtitleLabel)
+            field("当前字幕", model.bitmap?.name ?? model.activeSubtitle?.name ?? state.subtitleLabel)
+            field("外挂字符集", model.activeSubtitle?.prepared?.encoding)
+            if model.bitmap != nil { field("图形字幕", "PGS · \(model.settings.subtitleDelay) ms") }
+            if let secondary = model.secondCaption {
+                field("第二字幕", secondary.name)
+                field("副字幕同步", "\(secondary.encoding) · \(model.secondDelay) ms")
+            }
             if state.subtitleID >= 0 {
                 field("字幕来源", model.activeSubtitle == nil ? "媒体轨道" : "外挂文件")
                 field("编码", subtitle?.codecLabel)
@@ -152,7 +158,7 @@ struct MediaInfoView: View {
             block("视频帧", "film.stack") {
                 field("已解码", "\(s.decodedVideo)")
                 field("显示帧率（采样）", report.displayedFPS)
-            field("已显示", "\(s.displayedPictures)")
+                field("已显示", "\(s.displayedPictures)")
                 field("丢帧", "\(s.lostPictures)")
                 let total = s.displayedPictures + s.lostPictures
                 if total > 0 {

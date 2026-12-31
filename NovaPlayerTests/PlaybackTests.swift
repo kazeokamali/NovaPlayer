@@ -6,6 +6,73 @@ import UIKit
 @testable import NovaPlayer
 
 final class PlaybackTests: XCTestCase {
+    func testDecoderPolicyAndSampling() throws {
+        let movie = URL(fileURLWithPath: "/movie.mov")
+        var settings = DecoderOptions()
+        XCTAssertTrue(settings.prefersNative(url: movie, hdr: true))
+        XCTAssertFalse(settings.prefersNative(url: movie, hdr: false))
+        settings.backend = .apple
+        XCTAssertFalse(settings.prefersNative(url: URL(fileURLWithPath: "/movie.mkv"), hdr: true))
+        settings.mode = .software
+        XCTAssertFalse(settings.prefersNative(url: movie, hdr: true))
+        var meter = FrameRateMeter()
+        XCTAssertNil(meter.sample(10, at: 1))
+        XCTAssertEqual(meter.sample(46, at: 2.5), "24.0 fps")
+        XCTAssertNil(meter.sample(0, at: 3.5))
+        XCTAssertNil(meter.sample(50, at: 12))
+        var metadata = VideoMetadata()
+        metadata.bitDepth = 10
+        XCTAssertNil(metadata.dynamicRange)
+        metadata.transferFunction = "SMPTE_ST_2084_PQ"
+        XCTAssertTrue(metadata.isHDR)
+        metadata.dolbyVision = true
+        XCTAssertEqual(metadata.dynamicRange, "Dolby Vision")
+    }
+
+    func testNativeSDRComposition() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4"))
+        let options = PictureProcessing(sdr: true, sharpen: true, denoise: true, upscale: true)
+        let composition = try await options.composition(asset: AVURLAsset(url: url))
+        XCTAssertEqual(composition.colorTransferFunction, AVVideoTransferFunction_ITU_R_709_2)
+        XCTAssertEqual(composition.colorPrimaries, AVVideoColorPrimaries_ITU_R_709_2)
+        XCTAssertEqual(composition.renderSize, CGSize(width: 1280, height: 720))
+        XCTAssertEqual(options.scale(for: CGSize(width: 3840, height: 2160)), 1)
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.videoComposition = composition
+        let frame = try await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))
+        XCTAssertEqual(frame.image.width, 1280)
+        XCTAssertEqual(frame.image.height, 720)
+    }
+
+    @MainActor
+    func testRealSoftwareVideoDecoders() async throws {
+        let engine = VLCEngine()
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.view)
+        engine.surface.frame = screen.bounds
+        screen.addSubview(engine.surface)
+        defer { engine.close(); engine.surface.removeFromSuperview() }
+        engine.configureDecoder(.software)
+        for (name, ext) in [("HEVC10", "mkv"), ("AV1", "mkv"), ("VP9", "webm")] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext, subdirectory: "Codecs"))
+            if name == "HEVC10" {
+                let metadata = await VideoMetadata.read(url)
+                XCTAssertEqual(metadata?.bitDepth, 10)
+                XCTAssertEqual(metadata?.colorPrimaries, "BT.2020")
+                XCTAssertTrue(metadata?.isHDR == true)
+            }
+            engine.open(url)
+            try await waitFor(engine) { $0.videoSize.width == 320 && (engine.mediaProbe().stats?.displayedPictures ?? 0) > 0 }
+            let module = try XCTUnwrap(engine.mediaProbe().videoDecoder, name)
+            XCTAssertTrue(["avcodec", "vpx", "dav1d", "aom"].contains(module), module)
+            engine.close()
+        }
+        engine.configureDecoder(.preferHardware)
+        engine.open(try XCTUnwrap(Bundle.main.url(forResource: "Pattern", withExtension: "mp4")))
+        try await waitFor(engine) { $0.phase == .playing && $0.videoSize.width > 0 }
+        XCTAssertNotNil(engine.mediaProbe().audioDecoder)
+    }
+
     func testTrackIDsAreNotArrayPositions() {
         let tracks = Track.list(ids: [-1, 6, 42, 42], names: ["Disabled", "中文", "English", "Duplicate"])
         XCTAssertEqual(tracks, [Track(id: 6, name: "中文"), Track(id: 42, name: "English")])
@@ -541,6 +608,77 @@ final class LibraryTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         return dir
+    }
+
+    @MainActor
+    func testDecoderRetriesOnceAndKeepsPosition() throws {
+        let engine = TestEngine()
+        let model = PlayerModel(engine: engine, storage: try temporaryDirectory().appendingPathComponent("data"))
+        defer { model.close() }
+        model.open(try XCTUnwrap(Bundle.main.url(forResource: "Tracks", withExtension: "mkv")), as: .video)
+        engine.state = PlaybackState(phase: .playing, elapsed: 4, duration: 12, canSeek: true)
+        model.refresh()
+        engine.state.phase = .failed
+        model.refresh()
+        XCTAssertEqual(model.activeDecoder, .software)
+        XCTAssertEqual(model.timelinePosition, 4)
+        engine.state.phase = .failed
+        model.refresh()
+        XCTAssertEqual(model.state.phase, .failed)
+        var options = DecoderOptions()
+        options.fallback = false
+        model.setDecoder(options, apply: true)
+        engine.state.phase = .failed
+        model.refresh()
+        XCTAssertEqual(model.state.phase, .failed)
+        XCTAssertEqual(model.activeDecoder, .auto)
+    }
+
+    func testChineseSubtitlesAndSecondaryTiming() throws {
+        let url = try temporaryDirectory().appendingPathComponent("字幕.srt")
+        let prefix = Data("1\n00:00:01,000 --> 00:00:02,000\n".utf8)
+        for suffix: [UInt8] in [[0xc4,0xe3,0xba,0xc3], [0xa7,0x41,0xa6,0x6e]] {
+            try (prefix + Data(suffix)).write(to: url)
+            let prepared = try PreparedCaption(OpenFile(url), encoding: .auto)
+            let rows = try SubtitleCue.read(prepared.file)
+            let secondary = SecondaryCaption(name: "字幕", encoding: prepared.encoding, cues: rows)
+            XCTAssertEqual(secondary.text(at: 1.2), "你好")
+            XCTAssertNil(secondary.text(at: 2))
+            XCTAssertNil(secondary.text(at: 0.9))
+            XCTAssertEqual(try Data(contentsOf: url), prefix + Data(suffix))
+        }
+    }
+
+    func testPGSCompositionAndClear() throws {
+        func packet(_ type: UInt8, _ payload: [UInt8], at t: UInt8 = 0) -> Data {
+            Data([0x50, 0x47, 0, t, 0, 0, 0, 0, 0, 0, type, 0, UInt8(payload.count)] + payload)
+        }
+        var data = packet(0x16, [0,10,0,10,0,0,0,128,0,0,1,0,1,0,0,0,3,0,6])
+        data += packet(0x14, [0,0,1,235,128,128,255])
+        data += packet(0x15, [0,1,0,192,0,0,8,0,2,0,1,1,1,0,0])
+        data += packet(0x80, [])
+        data += packet(0x16, [0,10,0,10,0,0,1,0,0,0,0], at: 2)
+        data += packet(0x80, [])
+        let sub = try BitmapSubtitle.parse(data, name: "a.sup")
+        XCTAssertEqual(sub.index(at: 0.5), 0)
+        XCTAssertNil(sub.index(at: 2))
+        let frame = sub.frames[0]
+        XCTAssertEqual(frame.layers[0].1.image(palette: frame.palette)?.width, 2)
+        XCTAssertThrowsError(try BitmapSubtitle.parse(data.prefix(18), name: "bad.sup"))
+        XCTAssertNil(BitmapSubtitle.Object(width: 1, height: 1, runs: [0,255], complete: true).image(palette: [:]))
+    }
+
+    func testVobSubRequiresMatchingPair() throws {
+        let dir = try temporaryDirectory()
+        let files = try ["a.idx", "a.sub", "b.sub"].map { name in
+            let url = dir.appendingPathComponent(name)
+            try Data([0]).write(to: url)
+            return OpenFile(url)
+        }
+        XCTAssertNotNil(VobSubPair([files[1], files[0]]))
+        XCTAssertNil(VobSubPair([files[0], files[2]]))
+        XCTAssertFalse(ImportKind.secondary.accepts(files[0].url))
+        XCTAssertFalse(SubtitleDiscovery.matches("a.sub", video: "a.mkv"))
     }
 
     func testHistoryFiltersPreserveStarsBookmarksAndQueue() throws {

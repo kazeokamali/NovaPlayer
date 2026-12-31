@@ -127,12 +127,12 @@ struct SubtitleAppearance: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("文字字幕").font(.headline)
             Text("字幕预览  NovaPlayer")
-                .font(.custom(style.font.family, size: 320 / CGFloat(style.divisor)))
+                .font(.custom(style.family, size: 320 / CGFloat(style.divisor)))
                 .fontWeight(style.bold ? .bold : .regular).foregroundStyle(ink)
                 .lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity, minHeight: 58)
                 .background(.black.opacity(0.5), in: .rect(cornerRadius: 10))
             HStack {
-                Picker("字体", selection: $style.font) {
+                Picker("字体", selection: Binding(get: { style.font }, set: { style.customFamily = nil; style.font = $0 })) {
                     ForEach(TextStyle.Typeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 Spacer()

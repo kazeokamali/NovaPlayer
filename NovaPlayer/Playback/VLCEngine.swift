@@ -168,7 +168,7 @@ final class VLCEngine: PlaybackEngine {
 
     func setTextStyle(_ style: TextStyle) -> Bool {
         guard let player else { return false }
-        return NovaSetTextStyle(player, style.font.family, style.divisor, style.ink.rgb, style.bold)
+        return NovaSetTextStyle(player, style.family, style.divisor, style.ink.rgb, style.bold)
     }
 
     func capture(to url: URL, at seconds: Double) async -> Bool {

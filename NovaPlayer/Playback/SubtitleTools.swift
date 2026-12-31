@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import CoreText
 import CoreGraphics
 
@@ -98,4 +98,76 @@ final class CaptionFont {
         self.name = name
     }
     deinit { CTFontManagerUnregisterGraphicsFont(font, nil) }
+}
+
+struct CaptionOverlay: View {
+    @ObservedObject var model: PlayerModel
+    let controls: Bool
+    var body: some View {
+        if model.state.phase == .playing || model.state.phase == .paused {
+            let time = model.state.elapsed
+            if let bitmap = model.bitmap {
+                BitmapOverlay(subtitle: bitmap, seconds: time - Double(model.settings.subtitleDelay) / 1000)
+                    .id(bitmap.name).ignoresSafeArea()
+            }
+            if let text = model.secondCaption?.text(at: time - Double(model.secondDelay) / 1000) {
+                let style = model.settings.text
+                Text(text)
+                    .font(.custom(style.family, size: 290 / CGFloat(style.divisor), relativeTo: .body))
+                    .fontWeight(style.bold ? .bold : .medium)
+                    .foregroundStyle(Color.yellow).multilineTextAlignment(.center)
+                    .lineLimit(4).minimumScaleFactor(0.7)
+                    .padding(.vertical, 4).padding(.horizontal, 9)
+                    .background(.black.opacity(0.65), in: .rect(cornerRadius: 7))
+                    .padding(.horizontal).padding(.top, controls ? 60 : 10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
+struct CaptionSettings: View {
+    @ObservedObject var model: PlayerModel
+    let choose: (ImportKind) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("外挂字符编码", selection: Binding(get: { model.preferences.subtitleEncoding ?? .auto },
+                                                   set: model.changeEncoding)) {
+                ForEach(SubtitleEncoding.allCases, id: \.self) { Text($0.rawValue) }
+            }.disabled(model.loadingSubtitle)
+            Text("支持 SRT、ASS、SSA、VTT、蓝光 SUP 和同名 IDX + SUB。文字乱码时请切换编码，第二字幕需重新选择。")
+                .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Button { choose(.secondary) } label: { Label("加载第二字幕", systemImage: "text.bubble") }
+            if let second = model.secondCaption {
+                Text(second.name).lineLimit(1).truncationMode(.middle)
+                Stepper(value: $model.secondDelay, in: -60000...60000, step: 100) {
+                    Text(String(format: "第二字幕 %+.1f 秒", Double(model.secondDelay) / 1000)).monospacedDigit()
+                }
+                HStack {
+                    Button("复位") { model.secondDelay = 0 }
+                    Button("关闭第二字幕") { model.clearSecondary() }
+                }.buttonStyle(.bordered)
+            } else {
+                Text("可选一份文字字幕，在顶部同步显示。ASS 第二字幕仅显示台词。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            Menu {
+                Button("添加 TTF / OTF 字体") { choose(.font) }
+                if !model.isNetwork { Button("读取本片 MKV 字体") { model.loadEmbeddedFonts() } }
+                ForEach(model.captionFonts, id: \.name) { font in
+                    Button(font.name) { model.settings.text.customFamily = font.name }
+                }
+                if !model.captionFonts.isEmpty {
+                    Button("使用内置字体") { model.settings.text.customFamily = nil }
+                    Button("移除本片加载的字体", role: .destructive) { model.clearFonts() }
+                }
+            } label: {
+                Label(model.settings.text.customFamily ?? "本片字体管理", systemImage: "textformat")
+            }
+            Text("字体仅本次播放有效。只加载可信字体，ASS 主字幕可能使用自带样式。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
 }

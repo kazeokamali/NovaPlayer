@@ -4,6 +4,8 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		C17C00000000000000000001 /* Codecs */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Codecs; sourceTree = "<group>"; };
+		C17C00000000000000000002 /* Build Codecs */ = {isa = PBXBuildFile; fileRef = C17C00000000000000000001; };
 		F9F9F9F9F9F9F9F9F9F9F960 /* TransferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransferTests.swift"; sourceTree = "<group>"; };
 		F9F9F9F9F9F9F9F9F9F9F961 /* Build TransferTests.swift */ = {isa = PBXBuildFile; fileRef = F9F9F9F9F9F9F9F9F9F9F960; };
 		F9F9F9F9F9F9F9F9F9F9F950 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
@@ -190,7 +192,7 @@
 		};
 		AAAAAAAAAAAAAAAAAAAAAA17 /* NovaPlayerTests Group */ = {
 			isa = PBXGroup;
-			children = (AAAAAAAAAAAAAAAAAAAAAA13 /* PlaybackTests.swift */, F9F9F9F9F9F9F9F9F9F9F960 /* TransferTests.swift */, );
+			children = (C17C00000000000000000001 /* Codecs */, AAAAAAAAAAAAAAAAAAAAAA13 /* PlaybackTests.swift */, F9F9F9F9F9F9F9F9F9F9F960 /* TransferTests.swift */, );
 			path = NovaPlayerTests;
 			sourceTree = "<group>";
 		};
@@ -388,7 +390,7 @@
 		AAAAAAAAAAAAAAAAAAAAAA2B /* NovaPlayerTests Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (C17C00000000000000000002 /* Build Codecs */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AAAAAAAAAAAAAAAAAAAAAA2D /* NovaPlayerTests */ = {

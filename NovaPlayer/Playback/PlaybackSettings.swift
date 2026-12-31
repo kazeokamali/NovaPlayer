@@ -79,6 +79,8 @@ struct TextStyle: Equatable, Codable {
         }
     }
 
+    var customFamily: String?
+    var family: String { customFamily ?? font.family }
     var font = Typeface.ping
     var ink = Ink.white
     var bold = false

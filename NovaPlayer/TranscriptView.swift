@@ -42,7 +42,7 @@ struct TranscriptView: View {
         }
         .task {
             do {
-                let file = source.file
+                let file = source.prepared?.file ?? source.file
                 let rows = try await Task.detached(priority: .userInitiated) { try SubtitleCue.read(file) }.value
                 if !Task.isCancelled { cues = rows }
             } catch { issue = error.localizedDescription }
@@ -100,7 +100,7 @@ struct SubtitleActions: View {
         if model.loadingSubtitle {
             Label("正在加载字幕…", systemImage: "clock").foregroundStyle(.secondary)
         }
-        if model.activeSubtitle != nil {
+        if model.activeSubtitle?.allowsSearch == true {
             Button { model.showTranscript() } label: {
                 Label("搜索台词", systemImage: "text.magnifyingglass")
             }

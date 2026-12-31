@@ -33,7 +33,10 @@ struct SubtitleSource: Identifiable {
     var id: URL { file.url }
     let file: OpenFile
     let reference: SubtitleReference?
+    var prepared: PreparedCaption?
+    var companion: OpenFile?
     var name: String { file.url.lastPathComponent }
+    var allowsSearch: Bool { ImportKind.secondary.accepts(file.url) }
 }
 
 struct SubtitleDiscovery {
@@ -44,7 +47,7 @@ struct SubtitleDiscovery {
 
     // Match a complete title, never a prefix such as Episode1 in Episode10.
     static func matches(_ filename: String, video: String) -> Bool {
-        guard !filename.hasPrefix("."), ImportKind.subtitle.accepts(URL(fileURLWithPath: filename)) else { return false }
+        guard !filename.hasPrefix("."), (filename as NSString).pathExtension.lowercased() != "sub", ImportKind.subtitle.accepts(URL(fileURLWithPath: filename)) else { return false }
         let stem = (filename as NSString).deletingPathExtension.lowercased()
         let title = (video as NSString).deletingPathExtension.lowercased()
         guard !title.isEmpty else { return false }
@@ -113,15 +116,7 @@ struct SubtitleCue: Identifiable, Equatable {
     }
 
     static func read(_ file: OpenFile) throws -> [Self] {
-        defer { withExtendedLifetime(file) {} }
-        let handle = try FileHandle(forReadingFrom: file.url)
-        defer { try? handle.close() }
-        let limit = 8 * 1024 * 1024
-        let data = try handle.read(upToCount: limit + 1) ?? Data()
-        guard data.count <= limit else { throw Issue.tooLarge }
-        let utf16 = data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff])
-        guard let text = String(data: data, encoding: utf16 ? .utf16 : .utf8) else { throw Issue.unreadable }
-        return try parse(text, ext: file.url.pathExtension)
+        try parse(SubtitleEncoding.auto.read(file).0, ext: file.url.pathExtension)
     }
 
     private static func time(_ input: String) -> Double? {

@@ -80,6 +80,8 @@ struct PlayerView: View {
                     .accessibilityIdentifier("player.surface")
                     .accessibilityLabel(controlsVisible ? "隐藏播放控件" : "显示播放控件")
                 }
+                CaptionOverlay(model: model, controls: controlsVisible && !locked)
+                    .allowsHitTesting(false)
                 if panel == nil, showInfoOverlay, inspectionKey != nil {
                     MediaOverlay(model: model, report: report, compact: controlsVisible)
                         .allowsHitTesting(false)
@@ -225,13 +227,14 @@ struct PlayerView: View {
         }
         // Some providers expose MKV and ASS only as generic data. Validate the extension on return.
         .fileImporter(isPresented: $importing, allowedContentTypes: kind == .folder ? [.folder] : [.data],
-                      allowsMultipleSelection: kind == .enqueue) { result in
+                      allowsMultipleSelection: kind == .enqueue || kind == .subtitle) { result in
             switch result {
             case .success(let urls):
                 if kind == .enqueue { model.enqueueFiles(urls); return }
                 guard let url = urls.first else { return }
                 showControls = true
-                model.open(url, as: kind)
+                if kind == .subtitle { model.openSubtitleFiles(urls) }
+                else { model.open(url, as: kind) }
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled { model.message = error.localizedDescription }
             }
@@ -404,11 +407,13 @@ struct PlayerView: View {
         Menu {
             Button { panel = .subtitle } label: { Label("字幕同步与样式", systemImage: "timer") }
             Button { choose(.subtitle) } label: { Label("加载外挂字幕", systemImage: "plus") }
+            Button { choose(.secondary) } label: { Label("加载第二字幕", systemImage: "text.bubble") }
+            if model.secondCaption != nil { Button("关闭第二字幕") { model.clearSecondary() } }
             SubtitleActions(model: model)
             Divider()
             Button { model.selectSubtitle(-1) } label: {
-                if state.subtitleID < 0 { Label("关闭字幕", systemImage: "checkmark") }
-                else { Text("关闭字幕") }
+                if state.subtitleID < 0 && model.bitmap == nil { Label("关闭主字幕", systemImage: "checkmark") }
+                else { Text("关闭主字幕") }
             }
             ForEach(state.subtitles) { track in
                 let name = model.externalTracks[track.id]?.name ?? track.name

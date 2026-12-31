@@ -175,7 +175,8 @@ struct ControlPanel: View {
         switch tab {
         case .sound: "\(state.audio.count) 条音轨"
         case .video: "构图与色彩"
-        case .subtitle: state.subtitleID == -1 ? "关闭" : "同步与轨道"
+        case .subtitle: model.secondCaption != nil ? "第二字幕已开" :
+            (state.subtitleID == -1 && model.bitmap == nil ? "关闭" : "同步与轨道")
         case .playback: model.loop.enabled ? "A–B 循环" : "\(String(format: "%g", model.rate))×"
         default: ""
         }
@@ -214,18 +215,20 @@ struct ControlPanel: View {
             Label("加载外挂字幕", systemImage: "plus.circle").foregroundStyle(.mint)
         }.disabled(!ready)
         SubtitleActions(model: model).disabled(!ready)
-        track("关闭字幕", selected: state.subtitleID < 0) { model.selectSubtitle(-1) }
+        if let bitmap = model.bitmap { Label(bitmap.name, systemImage: "checkmark.circle").foregroundStyle(.mint) }
+        track("关闭主字幕", selected: state.subtitleID < 0 && model.bitmap == nil) { model.selectSubtitle(-1) }
         ForEach(state.subtitles) { item in
             track(model.externalTracks[item.id]?.name ?? item.name, selected: state.subtitleID == item.id) { model.selectSubtitle(item.id) }
         }
         Divider()
-        sync(audio: false).disabled(state.subtitles.isEmpty)
+        sync(audio: false).disabled(state.subtitles.isEmpty && model.bitmap == nil)
+        CaptionSettings(model: model) { kind in page = nil; choose(kind) }.disabled(!ready)
         Divider()
         SubtitleAppearance(style: $model.settings.text, canReload: state.canSeek).disabled(!ready)
     }
 
     private func sync(audio: Bool) -> some View {
-        let delay = audio ? state.audioDelayMS : state.delayMS
+        let delay = audio ? state.audioDelayMS : (model.bitmap == nil ? state.delayMS : model.settings.subtitleDelay)
         return VStack(spacing: 10) {
             HStack {
                 Text(audio ? "声音同步" : "字幕同步")

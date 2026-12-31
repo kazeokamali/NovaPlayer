@@ -2,16 +2,18 @@ import AVFoundation
 import SwiftUI
 
 enum ImportKind {
-    case video, subtitle, audio, folder, enqueue, relocate(UUID)
+    case video, subtitle, secondary, font, audio, folder, enqueue, relocate(UUID)
 
     func accepts(_ url: URL) -> Bool {
+        if self == .secondary { return ["srt", "ass", "ssa", "vtt"].contains(url.pathExtension.lowercased()) }
+        if self == .font { return ["ttf", "otf"].contains(url.pathExtension.lowercased()) }
         if self == .audio {
-            return ["m4a", "aac", "mp3", "ac3", "eac3", "flac", "wav", "opus", "ogg", "mka", "dts"]
+            return ["m4a", "aac", "mp3", "ac3", "eac3", "flac", "wav", "opus", "ogg", "mka", "dts", "ape", "alac", "wma"]
                 .contains(url.pathExtension.lowercased())
         }
         let types = self == .subtitle
-            ? ["srt", "ass", "ssa", "vtt"]
-            : ["mp4", "mkv", "mov", "m4v", "avi", "webm", "ts", "m2ts", "flv", "mpg", "mpeg", "wmv", "mts", "vob", "ogv", "3gp", "3g2", "m2v", "asf", "divx"]
+            ? ["srt", "ass", "ssa", "vtt", "sup", "idx", "sub"]
+            : ["mp4", "mkv", "mov", "m4v", "avi", "webm", "ts", "m2ts", "flv", "mpg", "mpeg", "wmv", "mts", "vob", "ogv", "3gp", "3g2", "m2v", "asf", "divx", "rm", "rmvb"]
         return types.contains(url.pathExtension.lowercased())
     }
 }
@@ -192,6 +194,14 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var externalTracks: [Int32: SubtitleSource] = [:]
     @Published private(set) var loadingSubtitle = false
     @Published var transcript: SubtitleSource?
+    @Published private(set) var secondCaption: SecondaryCaption?
+    @Published var secondDelay = 0
+    @Published private(set) var bitmap: BitmapSubtitle?
+    @Published private(set) var captionFonts: [CaptionFont] = []
+    private var captionTask: Task<Void, Never>?
+    private var secondaryTask: Task<Void, Never>?
+    private var fontTask: Task<Void, Never>?
+    private var converting: SubtitleSource?
     private var subtitleFolder: OpenFile?
     private var discoveryTask: Task<Void, Never>?
     private var autoRestore = false
@@ -898,6 +908,8 @@ final class PlayerModel: ObservableObject {
             browse(place, grant: file)
             return
         }
+        if kind == .secondary { loadSecondary(file); return }
+        if kind == .font { loadFont(file); return }
         if kind == .audio {
             guard kind.accepts(url), url.isFileURL, file.readable else {
                 message = "请选择可读的 M4A、AAC、MP3、FLAC、WAV、MKA 等音频文件。"
@@ -907,7 +919,7 @@ final class PlayerModel: ObservableObject {
             return
         }
         guard kind.accepts(url) else {
-            message = kind == .subtitle ? "请选择 SRT、ASS、SSA 或 VTT 字幕。" : "请选择 MP4、MKV 等视频文件。"
+            message = kind == .subtitle ? "请选择 SRT、ASS、SSA、VTT、SUP 或配套的 IDX 和 SUB。" : "请选择 MP4、MKV 等视频文件。"
             return
         }
         if kind == .subtitle {
@@ -992,6 +1004,7 @@ final class PlayerModel: ObservableObject {
         restoreSubtitle = request.movie.subtitleID
         restoring = true
         settings = request.movie.settings ?? library.defaults ?? PlaybackSettings()
+        settings.text.customFamily = nil
         rate = request.movie.duration > 0 ? request.movie.rate : preferences.defaultRate
         current?.rate = rate
         restoreRate = rate != 1
@@ -1076,7 +1089,9 @@ final class PlayerModel: ObservableObject {
         languageAudio = reloadAudio == nil && restoreAudio == nil && preferences.audioLanguage != .automatic
         languageSubtitle = current?.subtitleID == nil && current?.externalSubtitle == nil &&
             preferences.subtitleLanguage != .automatic
-        queuedSubtitle = pendingSubtitle?.source ?? queuedSubtitle ?? activeSubtitle
+        queuedSubtitle = converting ?? pendingSubtitle?.source ?? queuedSubtitle ?? activeSubtitle
+        captionTask?.cancel()
+        converting = nil
         pendingSubtitle = nil
         loadingSubtitle = false
         externalTracks = [:]
@@ -1331,15 +1346,65 @@ final class PlayerModel: ObservableObject {
         attach(SubtitleSource(file: file, reference: ref))
     }
 
-    private func attach(_ source: SubtitleSource) {
+    private func attach(_ source: SubtitleSource, reload: Bool = false) {
         guard !loadingSubtitle else { message = "正在加载上一份字幕，请稍后重试。"; return }
         autoRestore = false
         queuedSubtitle = nil
-        if let existing = externalTracks.first(where: { $0.value.file.url == source.file.url }) {
+        if !reload, let existing = externalTracks.first(where: { $0.value.file.url == source.file.url }) {
             selectSubtitle(existing.key)
             return
         }
-        guard engine.attachSubtitle(source.file.url) else {
+        let encoding = preferences.subtitleEncoding ?? .auto
+        let ext = source.file.url.pathExtension.lowercased()
+        let currentVideo = video
+        converting = source
+        loadingSubtitle = true
+        captionTask = Task { [weak self] in
+            do {
+                if ext == "sup" {
+                    let result = try await Task.detached(priority: .userInitiated) {
+                        try BitmapSubtitle.read(source.file)
+                    }.value
+                    guard !Task.isCancelled, let self, self.video === currentVideo else { return }
+                    self.selectSubtitle(-1)
+                    self.bitmap = result
+                    self.current?.externalSubtitle = source.reference
+                    self.current?.subtitleID = nil
+                    return
+                }
+                let prepared = try await Task.detached(priority: .userInitiated) { () throws -> SubtitleSource in
+                    var prepared = source
+                    if ext == "idx" || ext == "sub" {
+                        let base = source.file.url.deletingPathExtension()
+                        let other = source.companion ?? OpenFile(base.appendingPathExtension(ext == "idx" ? "sub" : "idx"),
+                                                               parent: source.file.parent)
+                        guard let pair = VobSubPair([source.file, other]) else { throw CocoaError(.fileReadNoSuchFile) }
+                        prepared = SubtitleSource(file: pair.index,
+                            reference: ext == "idx" ? source.reference : SubtitleReference.manual(pair.index),
+                            companion: pair.data)
+                    }
+                    do { prepared.prepared = try PreparedCaption(prepared.file, encoding: encoding) }
+                    catch SubtitleCue.Issue.tooLarge { prepared.prepared = nil } // VLC can stream larger text files.
+                    catch where encoding == .auto { prepared.prepared = nil } // Preserve VLC's other charset support.
+                    return prepared
+                }.value
+                guard !Task.isCancelled, let self, self.video === currentVideo else { return }
+                self.converting = nil
+                self.loadingSubtitle = false
+                self.attachPrepared(prepared)
+            } catch {
+                guard !Task.isCancelled, let self, self.video === currentVideo else { return }
+                self.converting = nil
+                self.loadingSubtitle = false
+                if ext == "idx" || ext == "sub" { self.message = "请同时选择同一文件夹内同名的 IDX 和 SUB 文件。" }
+                else if ext == "sup" { self.message = "无法读取 PGS 字幕。请检查 SUP 格式和大小（最大 64 MB）。" }
+                else { self.message = "无法按所选字符编码读取，请更换编码后重试。" }
+            }
+        }
+    }
+
+    private func attachPrepared(_ source: SubtitleSource) {
+        guard engine.attachSubtitle(source.prepared?.file.url ?? source.file.url) else {
             message = "字幕加载失败，请检查文件内容和编码。"
             return
         }
@@ -1371,6 +1436,83 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    func openSubtitleFiles(_ urls: [URL]) {
+        if urls.count == 1, let url = urls.first { open(url, as: .subtitle); return }
+        guard urls.count == 2, state.phase == .playing || state.phase == .paused,
+              let pair = VobSubPair(urls.map { OpenFile($0) }) else {
+            message = "请选一份字幕，或同时选择同名的 IDX 和 SUB。"
+            return
+        }
+        attach(SubtitleSource(file: pair.index, reference: isNetwork ? nil : SubtitleReference.manual(pair.index),
+                              companion: pair.data))
+    }
+
+    func changeEncoding(_ encoding: SubtitleEncoding) {
+        var copy = preferences
+        copy.subtitleEncoding = encoding
+        setPreferences(copy)
+        if let source = activeSubtitle, source.allowsSearch { attach(source, reload: true) }
+    }
+
+    func clearSecondary() {
+        secondaryTask?.cancel()
+        secondCaption = nil
+        secondDelay = 0
+    }
+
+    private func loadSecondary(_ file: OpenFile) {
+        guard let video, ImportKind.secondary.accepts(file.url), file.readable else {
+            message = "第二字幕请选择 SRT、ASS、SSA 或 VTT 文字文件。"
+            return
+        }
+        let encoding = preferences.subtitleEncoding ?? .auto
+        secondaryTask?.cancel()
+        secondaryTask = Task { [weak self] in
+            do {
+                let track = try await Task.detached(priority: .userInitiated) {
+                    let (text, label) = try encoding.read(file)
+                    return SecondaryCaption(name: file.url.lastPathComponent, encoding: label,
+                        cues: try SubtitleCue.parse(text, ext: file.url.pathExtension))
+                }.value
+                guard !Task.isCancelled, self?.video === video else { return }
+                self?.secondCaption = track
+                self?.secondDelay = 0
+            } catch { if !Task.isCancelled { self?.message = error.localizedDescription } }
+        }
+    }
+
+    func loadEmbeddedFonts() { loadFont(nil) }
+    private func loadFont(_ file: OpenFile?) {
+        guard let video else { return }
+        if let file, !ImportKind.font.accepts(file.url) { message = "请选择 TTF 或 OTF 字体。"; return }
+        guard file != nil || video.url.pathExtension.lowercased() == "mkv" else {
+            message = "仅支持从本地 MKV 读取字体附件。"
+            return
+        }
+        fontTask?.cancel()
+        fontTask = Task { [weak self] in
+            let data = await Task.detached(priority: .utility) { () -> [Data] in
+                if let file {
+                    guard let handle = try? FileHandle(forReadingFrom: file.url) else { return [] }
+                    defer { try? handle.close() }
+                    return (try? handle.read(upToCount: 16 * 1024 * 1024 + 1)).map { [$0] } ?? []
+                }
+                return MatroskaInfo(VideoMetadata.prefix(video.url)).fontData()
+            }.value
+            guard !Task.isCancelled, let self, self.video === video else { return }
+            let added = data.prefix(max(0, 24 - self.captionFonts.count)).compactMap(CaptionFont.init)
+            if added.isEmpty { self.message = "未找到可注册的新字体。请检查格式、重复字体或附件位置。"; return }
+            self.captionFonts += added
+            if file != nil { self.settings.text.customFamily = added.first?.name }
+        }
+    }
+
+    func clearFonts() {
+        fontTask?.cancel()
+        settings.text.customFamily = nil
+        captionFonts = []
+    }
+
     func showTranscript() {
         guard let source = activeSubtitle else { return }
         resumeAfterTranscript = state.phase == .playing ? currentKey : nil
@@ -1388,6 +1530,7 @@ final class PlayerModel: ObservableObject {
         guard !isNetwork, var movie = current, pendingSeek == nil, state.duration > 0 || movie.duration > 0,
               state.phase == .playing || state.phase == .paused || state.phase == .ended else { return }
         movie.settings = settings
+        movie.settings?.text.customFamily = nil
         if let old = library.movies.first(where: { $0.id == movie.id }), old.key != movie.key {
             library.relocate(old.key, to: movie)
         }
@@ -1414,6 +1557,9 @@ final class PlayerModel: ObservableObject {
     }
 
     func selectSubtitle(_ id: Int32) {
+        captionTask?.cancel()
+        converting = nil
+        bitmap = nil
         languageSubtitle = false
         restoreSubtitle = nil
         autoRestore = false
@@ -1508,6 +1654,13 @@ final class PlayerModel: ObservableObject {
         discoveryTask = nil
         autoRestore = false
         queuedSubtitle = nil
+        captionTask?.cancel()
+        captionTask = nil
+        converting = nil
+        bitmap = nil
+        clearSecondary()
+        fontTask?.cancel()
+        captionFonts = []
         subtitleFolder = nil
         subtitleFiles = []
         loadingSubtitle = false
