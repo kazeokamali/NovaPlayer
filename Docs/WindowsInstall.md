@@ -7,10 +7,10 @@
 1. 在 iPhone「设置 → 通用 → 关于本机」确认 iOS 版本至少为 17。准备一根可传数据的 USB 线，双头 USB-C 也可以。
 2. Windows 需要 iTunes 提供的设备连接组件。若电脑已能识别手机，可跳过此步。否则从 [Microsoft Store](https://apps.microsoft.com/detail/9pb2mz1zmb1s) 安装 Apple 发布的 iTunes。
 3. 如果已安装 iLoader 2.4.8 或更新版本，直接打开。否则从[官方发布页](https://github.com/nab138/iloader/releases)选择 Windows x64 版本，在 64 位 Intel 或 AMD 电脑上运行 `iloader-windows-x64.exe` 安装。下载时核对文件名与官网 SHA-256，勿使用来历不明的修改版。AltServer 无需卸载，也不必同时运行。
-4. 准备 `NovaPlayer-unsigned.ipa`。V1.2.0 构建 27 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
+4. 准备 `NovaPlayer-unsigned.ipa`。V1.2.1 构建 28 在本机的路径如下。若手头只有 GitHub 下载的 ZIP，参见文末附录。
 
 ```text
-C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.2.0-27\NovaPlayer-unsigned.ipa
+C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.2.1-28\NovaPlayer-unsigned.ipa
 ```
 
 ## 二、连接 iPhone 并登录
@@ -71,13 +71,15 @@ C:\Users\Es\ios_projects\NovaPlayer\build\iphone\1.2.0-27\NovaPlayer-unsigned.ip
 
 ### 测试播放控件
 
+点右上角「…」，最上方依次是「视频、声音、字幕、播放」。查看媒体信息请直接点顶部片名。播放时将手机从竖屏转到横屏再转回，确认画面一直可见。
+
 打开一部较长的影片，默认等待约 4 秒。控件隐藏后轻点画面中间或黑边，再试暂停、调出菜单和拖动进度条。若希望控件只在手动点击时隐藏，在「设置 → 自动隐藏控件」选「仅手动」。
 
 测试片按钮已移除。要复现下列步骤，可从项目的 `Samples` 目录传入 Tracks.mkv、Pattern.mp4、External.srt 和 External.ass。测试片约 12 秒，先调低音量。播放列表测试请点「添加视频」，依次加入 Tracks.mkv 和 Pattern.mp4。
 
 ### 测试媒体信息
 
-1. 从首页选「打开视频」，选择 Tracks.mkv，轻点顶部片名或右上角「… → 媒体信息」。确认「概览」中显示 640 × 360、约 24 fps。需要慢慢看时可点面板顶部的暂停按钮。
+1. 从首页选「打开视频」，选择 Tracks.mkv，轻点顶部片名或旁边的 ⓘ。确认「概览」中显示 640 × 360、约 24 fps。需要慢慢看时可点面板顶部的暂停按钮。
 2. 切到「轨道」，查看两条音轨和两条内嵌字幕。恢复播放后切到「统计」，观察已显示帧数。
 3. 点「在画面上显示实时信息」。轻点画面，确认仍可操作进度条。再点顶部片名，选择「隐藏画面上的实时信息」。
 4. 回到首页播放 MP4 示例。检查「轨道」里只有一条音轨，上一部的叠层已经关闭。
@@ -177,4 +179,4 @@ $expected = (Get-Content .\NovaPlayer-unsigned.ipa.sha256 -Raw).Split(' ')[0]
 $actual -eq $expected
 ```
 
-在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.2.0-27/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
+在项目根目录还可以运行 `python Scripts/verify_ipa.py build/iphone/1.2.1-28/NovaPlayer-unsigned.ipa` 检查未签名包的 iPhoneOS 平台、ARM64 架构、内置资源和 ZIP 完整性。
