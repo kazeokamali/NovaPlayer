@@ -318,7 +318,7 @@ struct PlayerView: View {
                         Image(systemName: showInfoOverlay ? "info.circle.fill" : "info.circle")
                             .foregroundStyle(showInfoOverlay ? Color.mint : Color.white)
                     }.frame(minHeight: 44).contentShape(Rectangle())
-                }.accessibilityLabel("媒体信息，\(model.title)")
+                }.accessibilityLabel("媒体信息，\(model.title)").accessibilityIdentifier("player.info")
                 Spacer(minLength: 0)
                 Button {
                     controlLock = .hidden
@@ -333,7 +333,7 @@ struct PlayerView: View {
                         else { icon("camera", "视频截图") }
                     }.disabled(model.capturing || (state.phase != .playing && state.phase != .paused))
                 }
-                Button { panel = .sound } label: { icon("slider.horizontal.3", "控制窗口") }
+                Button { panel = .video } label: { icon("slider.horizontal.3", "控制窗口") }
                 Button { panel = .main } label: { icon("ellipsis.circle", "主菜单") }
                     .accessibilityIdentifier("player.menu")
             }

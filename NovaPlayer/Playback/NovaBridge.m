@@ -1,6 +1,34 @@
 #import "NovaBridge.h"
 #import <MobileVLCKit/MobileVLCKit.h>
 
+#import <QuartzCore/CAEAGLLayer.h>
+#import <OpenGLES/EAGL.h>
+#import <OpenGLES/ES2/gl.h>
+
+@implementation NovaVideoSurface
+
+- (void)didAddSubview:(UIView *)view {
+    [super didAddSubview:view];
+    // VLC 3.7.5 attaches its drawable on main, then creates the framebuffer
+    // on the video thread. The first storage request lazily installs layer
+    // contents. Do that here, before VLC's worker can start using the view.
+    NSAssert(NSThread.isMainThread, @"VLC must attach its drawable on main");
+    if (![view.layer isKindOfClass:CAEAGLLayer.class]) return;
+    CAEAGLLayer *layer = (CAEAGLLayer *)view.layer;
+    if (layer.contents != nil) return;
+    EAGLContext *previous = EAGLContext.currentContext;
+    EAGLContext *setup = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
+    if (!setup || ![EAGLContext setCurrentContext:setup]) return;
+    GLuint buffer = 0;
+    glGenRenderbuffers(1, &buffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, buffer);
+    [setup renderbufferStorage:GL_RENDERBUFFER fromDrawable:layer];
+    glDeleteRenderbuffers(1, &buffer);
+    [EAGLContext setCurrentContext:previous];
+}
+
+@end
+
 // MobileVLCKit 3.7.5 implements these FreeType setters in VLCMediaPlayer.m
 // but omits them from the public umbrella header. Check support on upgrades.
 @interface VLCMediaPlayer (NovaTextRenderer)

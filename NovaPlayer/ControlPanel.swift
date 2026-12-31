@@ -37,7 +37,7 @@ struct ControlPanel: View {
     @State private var decoding = false
     @State private var decoderChange: DecoderOptions?
 
-    private var tabs: [PanelPage] { [.sound, .video, .subtitle, .playback] }
+    private var tabs: [PanelPage] { [.video, .sound, .subtitle, .playback] }
     private var state: PlaybackState { model.state }
     private var ready: Bool { state.phase == .playing || state.phase == .paused }
 
@@ -50,7 +50,7 @@ struct ControlPanel: View {
                 VStack(spacing: 10) {
                     header
                     if let page, tabs.contains(page) {
-                        Picker("调节类别", selection: Binding(get: { self.page ?? .sound }, set: { self.page = $0 })) {
+                        Picker("调节类别", selection: Binding(get: { self.page ?? .video }, set: { self.page = $0 })) {
                             ForEach(tabs, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
                         }.pickerStyle(.segmented)
                     }
@@ -145,7 +145,11 @@ struct ControlPanel: View {
 
     private var mainMenu: some View {
         VStack(spacing: 4) {
-            row("媒体信息", PanelPage.info.icon, showInfoOverlay ? "实时显示中" : "轨道与实时统计") { page = .info }
+            ForEach(tabs, id: \.self) { tab in
+                row(tab.rawValue, tab.icon, detail(tab)) { page = tab }
+                    .accessibilityIdentifier("menu.\(tab.rawValue)")
+            }
+            Divider()
             row("解码与画质", "cpu", model.activeDecoder.rawValue) { decoding = true }
                 .accessibilityIdentifier("menu.decoder").disabled(model.capturing || state.phase == .loading)
             row("投屏", "airplayvideo", model.supportsSystemPlayback ? "AirPlay" : "屏幕镜像指南") {
@@ -166,10 +170,6 @@ struct ControlPanel: View {
             row("视频截图", "camera", "原尺寸 PNG") { page = nil; model.capture() }
                 .disabled(!ready || model.capturing || model.isNetwork)
             row("最近播放与位置", "clock.arrow.circlepath") { page = nil; model.close() }
-            Divider()
-            ForEach(tabs, id: \.self) { tab in
-                row(tab.rawValue, tab.icon, detail(tab)) { page = tab }
-            }
             Divider()
             row(stored ? "已保存为默认" : "设为默认", stored ? "checkmark.circle" : "square.and.arrow.down") {
                 model.saveDefaults()

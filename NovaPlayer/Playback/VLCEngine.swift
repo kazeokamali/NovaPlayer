@@ -3,7 +3,7 @@ import UIKit
 
 @MainActor
 final class VLCEngine: PlaybackEngine {
-    let surface = UIView()
+    let surface: UIView = NovaVideoSurface(frame: .zero)
     private var player: VLCMediaPlayer?
     private var decoderMode = DecoderOptions.Mode.auto
     private var monitor = NovaDecoderMonitor()
